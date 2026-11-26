@@ -1,0 +1,35 @@
+Project memory gives every agent in a project the same picture: what was decided and why, what's going on right now, and the traps to avoid. It works across providers, so Claude, Codex and Pi agents in the same project all see it.
+
+**What it holds**
+
+- **Decisions:** a choice you settled, with a one-line reason and optional details.
+- **Memories:** small notes, each a context fact, the status of unfinished work, or a gotcha an agent ran into.
+- Rules (how to build, test, commit or deploy) don't go here. Agents add them to the project's `AGENTS.md`, where every tool and teammate sees them.
+
+**How agents use it**
+
+- When a session opens, the agent gets up to 3 recent status notes in full, a one-line index of every memory and the newest decisions with their reasons. It reads the rest with `project_memory_read` when it needs it.
+- Agents save with `project_memory_save`: decisions you settle (unless the project keeps its own decision records, then they write them there), facts they verified, the state of work they stop halfway, and gotchas they actually hit. A "liberal" setting lets them save anything they find useful.
+- Similar entries are caught before saving, so agents update a note instead of adding a second one.
+- Each save shows up in that agent's chat with Undo and Edit.
+
+**Staying small**
+
+- What's loaded every time is limited to 12 KB. Past that, saves are refused until something is merged, shortened or removed.
+- Status notes older than 7 days are marked "not confirmed" but still shown in full. After 30 days they're stale and only listed in the index. The panel lists both for review, and "Still true" keeps one current.
+
+**Where it's stored**
+
+One folder per project in `~/.paseo/plugin-data/project-memory/` on the daemon machine: `decisions.md` and one Markdown file per memory. Nothing goes into your repo, and you can edit the files by hand. All workspaces and worktrees of a project share the same folder.
+
+The Project memory panel shows memories by type and the decisions, with edit, delete, recent changes with Undo, and the budget.
+
+**Limits**
+
+- Memory is sent to the agent's provider as part of its system prompt.
+- ACP providers don't support added system instructions, so they only get the tools.
+- Codex needs version 0.121 or newer.
+- Subagents can read the memory but can't change it. Background helper agents are skipped.
+- Running agents see changes at their next session start. An optional setting reopens idle agents right away. A reopen reloads the chat from the provider's history, so plugin rows such as the Undo rows disappear, and it can stop background work the provider doesn't report to Paseo, for example Claude Code subagents. It's off by default.
+- "Open folder" runs on the daemon machine and doesn't work on Windows.
+- Moving a non-git project folder starts a new memory, because the key includes the path.

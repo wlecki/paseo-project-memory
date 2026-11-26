@@ -1,0 +1,26 @@
+# Changelog
+
+## 0.2.0
+
+Memory now works like a main summary plus small topic notes. Not compatible with 0.1: memory starts empty, and 0.1 files are left as they were.
+
+- Rules moved out: agents add them to the project's AGENTS.md instead.
+- Memories: small notes typed as context, status or gotcha, one Markdown file each, with links between them.
+- Decisions can carry details that agents read when they need them.
+- The always-loaded part is up to 3 status notes in full, an index of all memories and the newest decisions with their reasons, within 12 KB.
+- Status memories older than 7 days are marked "not confirmed" but still shown in full. After 30 days they're stale and only listed in the index. "Still true" in the panel keeps them current.
+- Similar entries are caught before saving.
+- Save policy setting: careful (default) or liberal.
+- Agents can correct a decision with `updates`, and imports can keep original dates with `date`.
+- Agents are told never to save secrets, and to give memories short titles (the title becomes the id).
+- Agents write decisions to the project's own decision records when it has them, and save here only what has no other place.
+
+## 0.1.0
+
+First version.
+
+- Rules and decisions per project, stored as one Markdown file on the daemon machine.
+- The memory is added to every agent's system prompt when its session opens, with read, save and remove tools.
+- Each save shows up in the agent's chat with Undo and Edit.
+- Project memory panel with edit, delete, recent changes and a rule budget.
+- Optional setting to refresh open agents when the memory changes (off by default).
