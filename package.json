@@ -8,6 +8,7 @@
     "agents",
     "memory"
   ],
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/wlecki/paseo-project-memory.git"
@@ -20,18 +21,19 @@
     "paseo-plugin.json",
     "OVERVIEW.md",
     "OVERVIEW.*.md",
-    "index.client.ts",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
     "index.client.tsx",
     "index.server.ts",
-    "index.server.tsx",
     "client/",
     "server/",
     "shared/",
-    "assets/",
-    "CHANGELOG.md"
+    "assets/"
   ],
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.server.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.server.json",
+    "test": "sh tests/run.sh"
   },
   "devDependencies": {
     "@getpaseo/plugin": "0.17.4",

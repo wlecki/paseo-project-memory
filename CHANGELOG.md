@@ -8,7 +8,7 @@ Memory now works like a main summary plus small topic notes. Not compatible with
 - Memories: small notes typed as context, status or gotcha, one Markdown file each, with links between them.
 - Decisions can carry details that agents read when they need them.
 - The always-loaded part is up to 3 status notes in full, an index of all memories and the newest decisions with their reasons, within 12 KB.
-- Status memories older than 7 days are marked "not confirmed" but still shown in full. After 30 days they're stale and only listed in the index. "Still true" in the panel keeps them current.
+- Status memories not updated for 7 days are marked "not confirmed" but still shown in full. After 30 days they're stale and only listed in the index. "Still true" in the panel keeps them current.
 - Similar entries are caught before saving.
 - Save policy setting: careful (default) or liberal.
 - Agents can correct a decision with `updates`, and imports can keep original dates with `date`.

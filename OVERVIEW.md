@@ -15,18 +15,18 @@ Project memory gives every agent in a project the same picture: what was decided
 
 **Staying small**
 
-- What's loaded every time is limited to 12 KB. Past that, saves are refused until something is merged, shortened or removed.
-- Status notes older than 7 days are marked "not confirmed" but still shown in full. After 30 days they're stale and only listed in the index. The panel lists both for review, and "Still true" keeps one current.
+- What's loaded every time is limited to 12 KB, and a project's memory files to 64 KB. Past that, saves that add more are refused until something is merged, shortened or removed.
+- Status notes not updated for 7 days are marked "not confirmed" but still shown in full. After 30 days they're stale and only listed in the index. The panel lists both for review, and "Still true" keeps one current.
 
 **Where it's stored**
 
-One folder per project in `~/.paseo/plugin-data/project-memory/` on the daemon machine: `decisions.md` and one Markdown file per memory. Nothing goes into your repo, and you can edit the files by hand. All workspaces and worktrees of a project share the same folder.
+One folder per project in `plugin-data/project-memory/` inside the Paseo home on the daemon machine (`~/.paseo` unless `PASEO_HOME` is set): `decisions.md` and one Markdown file per memory. Nothing goes into your repo, and you can edit the files by hand. All workspaces and worktrees of a project share the same folder.
 
 The Project memory panel shows memories by type and the decisions, with edit, delete, recent changes with Undo, and the budget.
 
 **Limits**
 
-- Memory is sent to the agent's provider as part of its system prompt.
+- Memory is sent to the agent's provider as part of its system prompt and in tool results.
 - ACP providers don't support added system instructions, so they only get the tools.
 - Codex needs version 0.121 or newer.
 - Subagents can read the memory but can't change it. Background helper agents are skipped.
