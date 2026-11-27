@@ -1,6 +1,6 @@
 {
   "name": "paseo-plugin-project-memory",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "description": "Decisions and small memories that every agent in a project gets in its prompt",
   "keywords": [
     "paseo",

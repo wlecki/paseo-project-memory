@@ -16,5 +16,10 @@ export const memorySettings = defineSettings({
     autoRefresh: z.boolean().default(false),
     /** What agents may save on their own. See DESIGN.md, "Save policy". */
     savePolicy: savePolicy.default("careful"),
+    /**
+     * Turn off Claude Code's own auto-memory for Claude agents that get project memory, so a
+     * project has one memory that every provider shares.
+     */
+    turnOffClaudeMemory: z.boolean().default(true),
   }),
 });

@@ -7,7 +7,7 @@ See [OVERVIEW.md](OVERVIEW.md) for what agents see and the limits, and [DESIGN.m
 ## Requirements
 
 - Paseo 0.17.4 or newer, with plugins enabled (Settings → Plugins).
-- Codex agents need Codex 0.121 or newer to get the memory block.
+- Codex 0.121 or newer for Codex agents (see [Tested with](#tested-with)).
 
 ## Install
 
@@ -35,7 +35,31 @@ Nothing is written to your repository. The files are plain Markdown, so you can 
 Settings → Project memory:
 
 - **Save policy.** `Careful` (default): agents save decisions you settle, facts they verified, the state of work they stop halfway, and gotchas they actually hit. `Liberal`: agents save anything they think is useful for future agents.
+- **Turn off Claude Code's own memory.** On by default. See below.
 - **Refresh open agents when memory changes.** Off by default. When on, idle agents are reopened after a change so they get the new memory right away. A reopen reloads the chat from the provider's history, which removes plugin rows (including the Undo rows), and it can stop background work the provider doesn't report to Paseo, like Claude Code subagents. With it off, agents get changes at their next session start.
+
+## Claude Code's own memory
+
+Claude Code has its own auto-memory, separate from this plugin. With both on, a Claude agent may save "remember this" to Claude Code's memory instead of the project memory. That copy is Claude-only, so Codex and Pi agents never see it.
+
+To keep one memory per project, the plugin starts Claude agents with `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` when they get project memory. This only affects Claude agents started by Paseo in projects where project memory is on. Claude Code you run yourself in a terminal keeps its own memory.
+
+If you want Claude agents to keep Claude Code's memory as well, switch this off in Settings → Project memory ("Turn off Claude Code's own memory"). The change applies at each agent's next session start.
+
+## Tested with
+
+Checked on Paseo 0.17.6, in one real project with an agent from each harness:
+
+| Harness | Memory in the system prompt | Memory tools |
+|---|---|---|
+| Claude Code 2.1.330 | yes | yes |
+| Codex 0.172.0 | yes | yes |
+| Pi 1.6.0 | yes | yes |
+| GitHub Copilot (ACP) | no | yes |
+
+Paseo's ACP adapter doesn't pass system instructions to ACP providers, so ACP agents like Copilot get only the tools. The read tool tells them to call it before they start work, so they can still use the memory, but only if they call it.
+
+Codex needs version 0.121 or newer for the memory in the prompt.
 
 ## Limit it to some projects
 

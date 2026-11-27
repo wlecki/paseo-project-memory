@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0
+
+First stable version.
+
+- Claude agents that get project memory have Claude Code's own auto-memory turned off, so a project keeps one memory that every provider sees. A setting (on by default) controls it.
+- Tested with Claude Code, Codex, Pi and GitHub Copilot (ACP). See "Tested with" in the README.
+- README, MIT license and a test suite (`npm test`).
+
 ## 0.2.0
 
 Memory now works like a main summary plus small topic notes. Not compatible with 0.1: memory starts empty, and 0.1 files are left as they were.

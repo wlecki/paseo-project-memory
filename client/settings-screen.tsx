@@ -101,6 +101,13 @@ export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
     if (savePolicy !== policy) void settings.save({ ...settings.values, savePolicy }, settings.revision);
   };
   const toggle = () => void settings.save({ ...settings.values, autoRefresh: !on }, settings.revision);
+  const claudeOff = settings.values.turnOffClaudeMemory;
+  const toggleClaude = () =>
+    void settings.save({ ...settings.values, turnOffClaudeMemory: !claudeOff }, settings.revision);
+  const trackStyle = (value: boolean) => [
+    styles.track,
+    { backgroundColor: value ? theme.colors.accent : theme.colors.border, alignItems: value ? ("flex-end" as const) : ("flex-start" as const) },
+  ];
   const list = (items: string[]) =>
     items.map((item) => (
       <View key={item} style={styles.item}>
@@ -143,6 +150,27 @@ export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
             </Pressable>
           );
         })}
+      </View>
+      <View style={styles.row}>
+        <View style={styles.body}>
+          <Text style={styles.title}>Turn off Claude Code's own memory</Text>
+          <Text style={styles.hint}>
+            On by default. Claude agents that get project memory don't also save to Claude Code's
+            auto-memory, so the project keeps one memory that every provider sees. Claude Code you
+            run outside Paseo isn't affected. Applies at each agent's next session start.
+          </Text>
+        </View>
+        <Pressable
+          hitSlop={8}
+          accessibilityRole="switch"
+          accessibilityState={{ checked: claudeOff, disabled: settings.saving }}
+          accessibilityLabel="Turn off Claude Code's own memory"
+          disabled={settings.saving}
+          onPress={toggleClaude}
+          style={trackStyle(claudeOff)}
+        >
+          <View style={styles.knob} />
+        </Pressable>
       </View>
       <View style={styles.row}>
         <View style={styles.body}>

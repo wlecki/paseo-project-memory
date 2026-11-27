@@ -6,10 +6,13 @@ import { MemoryRefusal, loadDoc } from "./store";
 import { memoryToolsFor } from "./tools";
 import { contentHash, forgetAgent, recordInjection } from "./refresh";
 import { cwdAllowed, hookEnabledFor } from "./rollout";
-import { readSavePolicy, type MemorySettingsHandle } from "./settings";
+import { readHookSettings, type MemorySettingsHandle } from "./settings";
 
 /** The open waits on this hook (30 s limit), so lookups get a tighter budget. */
 const LOOKUP_TIMEOUT_MS = 4_000;
+/** Claude Code reads this and leaves its own auto-memory off. */
+export const CLAUDE_MEMORY_ENV = "CLAUDE_CODE_DISABLE_AUTO_MEMORY";
+
 /** Whole-hook budget; past it the agent opens without memory. */
 const HOOK_TIMEOUT_MS = 10_000;
 
@@ -32,18 +35,20 @@ export function registerSessionHook(server: PluginServerContext, settings: Memor
       const additions = (async () => {
         const project = await resolveProject(paseo, workspaceId, LOOKUP_TIMEOUT_MS);
         if (!hookEnabledFor(project.key)) return undefined;
-        const [doc, policy] = await Promise.all([
+        const [doc, hookSettings] = await Promise.all([
           // A folder too big to load still gets the tools and a short note why it's empty.
           loadDoc(project).catch((error: unknown) => {
             if (error instanceof MemoryRefusal) return error;
             throw error;
           }),
-          readSavePolicy(settings),
+          readHookSettings(settings),
         ]);
+        const turnOffClaudeMemory = hookSettings.turnOffClaudeMemory;
         if (doc instanceof MemoryRefusal) {
-          return { project, hash: null, block: `Project memory couldn't load: ${doc.message}` };
+          return { project, hash: null, turnOffClaudeMemory, block: `Project memory couldn't load: ${doc.message}` };
         }
-        return { project, hash: contentHash(doc), block: buildInjection(doc, policy, new Date()) };
+        const block = buildInjection(doc, hookSettings.savePolicy, new Date());
+        return { project, hash: contentHash(doc), turnOffClaudeMemory, block };
       })();
       const result = await Promise.race([additions, timeout(HOOK_TIMEOUT_MS)]);
       if (result === undefined) {
@@ -53,8 +58,12 @@ export function registerSessionHook(server: PluginServerContext, settings: Memor
       const injection = result.block;
       if (result.hash === null) forgetAgent(request.agentId);
       else recordInjection(paseo, request.agentId, workspaceId, result.project, request.provider, result.hash);
+      // One memory per project: Claude agents that get this one don't also keep Claude Code's own.
+      const isClaude = request.provider.split("/")[0] === "claude";
+      const env = isClaude && result.turnOffClaudeMemory ? { ...request.env, [CLAUDE_MEMORY_ENV]: "1" } : request.env;
       return {
         ...request,
+        env,
         tools: [...request.tools, ...memoryTools],
         appendSystemPrompt: [...(request.appendSystemPrompt ?? []), injection],
       };

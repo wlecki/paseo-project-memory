@@ -153,8 +153,12 @@ are not compared.
   a git remote. For a folder without git it includes the path, so moving the folder starts a new
   memory. Hosts that report no keys at all fall back to `path:<project root>`.
 - The hook adds the three tools and appends the block to the system prompt.
-- Lookups have 4 s, the whole hook 10 s, the settings read 2 s (then the policy falls back to
-  careful). On a timeout or error the agent opens without memory. A folder that is too large to
+- For Claude agents it also sets `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` in the launch environment,
+  so Claude Code's own auto-memory stays off and the project keeps one memory that every provider
+  sees. The `turnOffClaudeMemory` setting (on by default, and on when the stored settings predate
+  it) controls this.
+- Lookups have 4 s, the whole hook 10 s, the settings read 2 s (then the settings fall back to
+  their defaults). On a timeout or error the agent opens without memory. A folder that is too large to
   load still gets the tools, plus one line saying why the memory is empty.
 
 Agents that ignore added system instructions (ACP providers) only get the tools. That's why the
