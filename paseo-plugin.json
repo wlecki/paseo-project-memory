@@ -4,8 +4,9 @@
   "description": "Decisions and small memories that every agent in a project gets in its prompt",
   "icon": "assets/icon.png",
   "media": [
+    "assets/panel-side.png",
     "assets/panel-tab.png",
-    "assets/panel-side.png"
+    "assets/settings.png"
   ],
   "requirements": {
     "paseo": ">=0.17.4"
