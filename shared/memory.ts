@@ -24,11 +24,21 @@ export const FRESH_STATUS_DAYS = 7;
  * check them. Older ones are stale and only listed in the index.
  */
 export const STALE_STATUS_DAYS = 30;
+/**
+ * Context and gotcha memories not updated for more than this many days get "not confirmed since"
+ * and their month on their index line, and show up in the panel's Review list. They are never
+ * hidden for age.
+ */
+export const OLD_NOTE_DAYS = 90;
 /** At most this many status bodies in the block, fresh ones first. */
 export const FRESH_STATUS_MAX = 3;
 /** A status body is cut at this many bytes (UTF-8) in the block. */
 export const FRESH_STATUS_INJECT_MAX = 1536;
+/** Newest active decisions shown with their why. Older ones get title-only lines while there is room. */
 export const INJECTED_DECISIONS = 15;
+/** At most this many title-only lines for older decisions, and at most this many bytes of them. */
+export const INJECTED_TAIL_MAX = 15;
+export const INJECTED_TAIL_BYTES = 1536;
 export const INJECTED_DECISION_TITLE_MAX = 140;
 /** A decision's why is cut at this many characters in the block. */
 export const INJECTED_DECISION_WHY_MAX = 160;
@@ -81,7 +91,7 @@ export const decisionEntry = z.object({
 });
 export type DecisionEntry = z.infer<typeof decisionEntry>;
 
-/** `still-true` resets a status memory's age without changing its content. */
+/** `still-true` resets a memory's age (`updated`) without changing its content. */
 export const changeAction = z.enum(["add", "update", "delete", "still-true", "undo"]);
 export type ChangeAction = z.infer<typeof changeAction>;
 
@@ -123,6 +133,11 @@ export const memorySnapshot = z.object({
    * agents, but not confirmed for a while. The rest of `staleStatus` is stale.
    */
   unconfirmedStatus: z.array(memoryId).default([]),
+  /**
+   * Ids of context and gotcha memories updated more than OLD_NOTE_DAYS ago, for the Review list.
+   * Memories without a readable date are left out.
+   */
+  oldNotes: z.array(memoryId).default([]),
   /** False when the session hook skips this project (rollout switches). The panel still works. */
   hookEnabled: z.boolean(),
 });

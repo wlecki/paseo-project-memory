@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.0
+
+- Less repetition in the always-loaded block. Status notes shown in full aren't repeated in the index, and start with their description. The usage text is down to three lines, with one line that says what the save policy means. The full save policy moved to the start of the `project_memory_save` description (and stays at the end of a plain `project_memory_read`).
+- Entries with a body or details are marked "(+ details)" in the block.
+- Older decisions get up to 15 title-only lines (about 1.5 KB). The size in the panel and in save results counts them, but they never make a save fail. A status body cut in the block ends with "(cut, read it for the rest)".
+- When hand edits push the block over budget, the oldest content goes first: decision title lines, then whys, then the oldest index lines of any type. Adding a first body or details doesn't count as growth for the "Memory is full" check.
+- `[[id]]` links: reading an entry lists its links and backlinks. Only memory and decision ids count as links. Saves that set a body or details warn about links to missing entries, and removes name entries that still link.
+- Save hints for descriptions that read like a topic label, an unchanged description after a body change, and bodies short enough to fit in the description. They never block a save.
+- Context notes and gotchas not updated for 90 days get "(not confirmed since <month>)" on their index line and show up in the panel's Review list, with Still true and Delete.
+
 ## 1.0.0
 
 First stable version.

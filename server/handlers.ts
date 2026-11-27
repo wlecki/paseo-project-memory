@@ -19,7 +19,7 @@ import {
   type watchMemorySubscription,
 } from "../shared/memory";
 import { isMemoryFileId, sortDecisions, sortMemories } from "./format";
-import { staleStatusIds, unconfirmedStatusIds } from "./prompt";
+import { oldNoteIds, staleStatusIds, unconfirmedStatusIds } from "./prompt";
 import { hookEnabledFor } from "./rollout";
 import { resolveProject } from "./project";
 import {
@@ -73,6 +73,7 @@ export async function handleGet(
       budget: { usedBytes: blockBytes(doc, now), limitBytes: INJECT_BUDGET_BYTES },
       staleStatus: staleStatusIds(doc, now),
       unconfirmedStatus: unconfirmedStatusIds(doc, now),
+      oldNotes: oldNoteIds(doc, now),
       hookEnabled: hookEnabledFor(project.key),
     };
   });

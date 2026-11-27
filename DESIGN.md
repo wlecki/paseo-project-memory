@@ -31,14 +31,15 @@ and simple enough to edit by hand.
   - The id is a kebab-case slug of the title (at most 50 characters, `-2`, `-3`, ... on a clash).
     It is also the file name and stays the same when the title changes. An id that is in use, or
     that appears in the change log, is not given to a new memory.
-  - Bodies can link other memories with `[[id]]`. This is only a convention for agents.
+  - Bodies and decision details can link other entries with `[[id]]` (a memory id or a decision
+    id like `d3`). See "Links".
 
 Title, description and why are collapsed to one line. Bodies and details are normalized: LF line ends,
 no trailing spaces, at most one blank line in a row.
 
-## Status age
+## Age
 
-Only status memories age. `server/prompt.ts` decides it from `updated`:
+Status memories age in three steps. `server/prompt.ts` decides it from `updated`:
 
 - **Fresh:** updated less than 7 days ago.
 - **Unconfirmed:** 7 to 30 days old. Still shown in full, labelled "not confirmed for N days,
@@ -46,45 +47,71 @@ Only status memories age. `server/prompt.ts` decides it from `updated`:
 - **Stale:** more than 30 days old, or no readable date. Only listed in the index, marked "stale
   since <date>" (or "stale, no date").
 
-Saving a memory with only `updates: <id>` (or **Still true** in the panel) sets `updated` to today
-without other changes.
+Context and gotcha memories updated more than 90 days ago (`OLD_NOTE_DAYS`) get a marker with
+their month on their index line, for example "(not confirmed since 2026-08)", and show up in the
+panel's Review list. They are
+never hidden or dropped for age. Memories without a readable date get no marker.
+
+Saving a memory with only `updates: <id>` (or **Still true** in the panel, for any type) sets
+`updated` to today without other changes.
 
 ## Always-loaded block
 
 `buildInjection` in `server/prompt.ts` builds the block that is appended to the system prompt of
 every interactive agent in the project. In order:
 
-1. A heading with the project name and one line telling agents to read an entry before they work
-   on what it covers. "Nothing recorded yet." when memory is empty.
+1. A heading with the project name and one line telling agents that entries marked
+   "(+ details)" have more to read, and to read them before they work on their topic.
+   "Nothing recorded yet." when memory is empty.
 2. **Current status:** up to 3 status memories in full, fresh ones first, then unconfirmed ones,
-   newest first within each group. Each has its age in the heading. A body is cut at 1536 bytes.
-   A status memory without a body shows its description.
+   newest first within each group. Each has its age in the heading, then the description line,
+   then the body if there is one. A body over 1536 bytes is cut and ends with "(cut, read it for
+   the rest)". Cut titles and whys in the block end with "…".
 3. **Memory index:** one line per memory (`- [id] title: description`), grouped as Status,
-   Context, Gotchas. Status memories that aren't fresh get their marker here.
+   Context, Gotchas. Status memories shown in full are left out. A memory with a body gets
+   " (+ details)". Status memories that aren't fresh, and old context and gotcha memories, get
+   their marker after that.
 4. **Decisions:** the 15 newest active decisions (`- [d4] 2026-11-20: title`, title cut at 140
-   characters), each with `  why: ...` on the next line (cut at 160 characters). Then a note if
-   older ones are not shown. Superseded decisions are left out.
-5. **Usage:** how to use and keep the memory, with the save policy text. The same text ends a plain
-   `project_memory_read` (no arguments), for agents that don't get the block.
+   characters), each with `  why: ...` on the next line (cut at 160 characters). A decision with
+   details gets " (+ details)". Then the line "Older decisions, titles only (read one for its
+   why):" and title-only lines for older active decisions: at most 15 lines and 1536 bytes
+   (`INJECTED_TAIL_MAX`, `INJECTED_TAIL_BYTES`), and only while the block stays within the
+   budget. "N older decisions not shown" covers the rest. Superseded decisions are left out.
+5. **Usage:** three short lines. The user's instructions override memory, rules go in
+   `AGENTS.md` (create it if missing, and for Claude Code a `CLAUDE.md` with `@AGENTS.md`), and a
+   last line: never save secrets, what the active save policy means in one sentence, update an
+   entry instead of adding a similar one, subagents can only read, and a pointer to the save tool.
 
 ### Budget
 
-The block may be at most 12 KB (UTF-8). It's measured with the longer of the two policy texts, so
-the number doesn't depend on the setting.
+The block may be at most 12 KB (UTF-8). The panel and save results show its size with the
+title-only lines for older decisions, since agents load them too. The size is the larger of the
+two policies, so it doesn't depend on the setting.
 
 A save or edit is refused with "Memory is full: merge, shorten or remove something" when the block
-would be over 12 KB and bigger than before. So a change that makes an over-budget block smaller
-always passes. Removes skip the size checks. Changes that only move a date (Still true, `updates`
-alone) skip the block check.
+would be over 12 KB and bigger than before, both as shown and without the title-only lines and
+the " (+ details)" markers. So neither a long decision history nor the marker a first body adds
+makes a save fail. A change that makes an over-budget block smaller always passes. Removes
+skip the size checks. Changes that only move a date (Still true, `updates` alone) skip the block
+check.
 
-Hand edits can still push the block over. Then the injected block is trimmed to fit: first the
-decision whys (oldest decision first), then index lines from the end (with a "N more not shown"
-note). If it's still too big, the text is cut at the budget with a note.
+Hand edits can still push the block over. Then the injected block is trimmed to fit, in this
+order:
+
+1. The title-only lines for older decisions.
+2. Decision whys, oldest decision first.
+3. Index lines, oldest `updated` first across all types (a missing date counts as oldest), with a
+   "N more not shown" note.
+4. As a last resort, the text is cut at the budget with a note.
 
 ## Save policy
 
-Setting `savePolicy`, default `careful`. Text only: it goes into the usage paragraph and the plugin
-can't check it in code.
+Setting `savePolicy`, default `careful`. Text only: the plugin can't check it in code. The block
+has one short line for it. The full text below goes at the end of a plain `project_memory_read`
+(no arguments), for agents that don't get the block. The `project_memory_save` description starts
+with the policy paragraph, then a shorter version of the rest (the title and description advice
+is on those fields). It stays under 1,900 characters for both policies. The hook builds the save
+tool with the policy it read at session open, so the description matches the setting.
 
 - `careful`:
   - **Decisions:** only what the user settles.
@@ -103,6 +130,9 @@ Both policies also tell agents:
 - Give memories a short title of 2 to 5 words (it becomes the id) and put the fact in the
   description.
 - Update an existing memory with `updates: <id>` instead of adding a second one.
+- Keep status memories current. Check one marked "not confirmed" or stale before relying on it,
+  save it again with `updates: <id>` if it's still true, and remove it when the work is done. The
+  same goes for context and gotcha memories marked "not confirmed since" a month.
 
 The save tool description adds that progress and open work go in a status memory, not in a
 decision's details.
@@ -112,8 +142,8 @@ decision's details.
 Three agent tools, in `server/tools.ts`:
 
 - `project_memory_read`: without arguments, the full index, the active decisions with whys and the
-  usage text. `id` returns one memory's body or one decision's details. `query` (all words must
-  match), `type` and `include_superseded` filter the list.
+  full usage text. `id` returns one memory's body or one decision's details, with its links (see
+  "Links"). `query` (all words must match), `type` and `include_superseded` filter the list.
 - `project_memory_save`:
   - `kind: "memory"`: add one (title, description and type are needed), or change one with
     `updates: <id>`. Omitted fields stay as they are.
@@ -125,11 +155,45 @@ Three agent tools, in `server/tools.ts`:
   - `date` (YYYY-MM-DD, a real date, not in the future) keeps the original date on imports. For a
     decision it sets `date`. For a memory it sets `updated`, and `created` when the memory is new.
   - Fields of the other kind (for example `body` on a decision) are refused with a hint.
+  - The result can end with one-line hints. They never refuse the save, so imports always go
+    through. See "Save hints".
 - `project_memory_remove`: removes a memory or a decision by id. Ids like `d3` are decisions,
   anything else is a memory. Removing a decision makes the decisions it superseded active again.
+  The result names the entries that still link to the removed id.
 
 Only top-level agents may save or remove. A subagent (`parentAgentId` set) can read, and gets the
 `kind: "rule"` answer, but its saves and removes are refused.
+
+## Save hints
+
+A memory save adds a hint line to its result when:
+
+- the description reads like a topic label: it starts with Where, Which or Things, or with How or
+  What in under 8 words ("How deploys work"), or at least 80% of its words (as
+  `server/similar.ts` counts them) are in the title. Checked only when the call sets the
+  description.
+- an update changed the body but not the description ("Is the description still accurate?"). Not
+  for status memories, whose body changes more often than their one-line state.
+- the body is short enough that description plus body fit in 160 characters (move it into the
+  description and drop the body). Checked only when the call sets the body.
+- the body links to ids that don't exist. Checked only when the call sets the body.
+
+A decision save or update adds the same missing-link hint when the call sets its details. Saves that change
+nothing get no hints.
+
+## Links
+
+`server/links.ts` parses `[[...]]` in memory bodies and decision details when it's needed. Nothing
+is stored. Only a memory id or a decision id inside the brackets counts, so things like
+`grep '[[:space:]]'` or `[[tool.mypy.overrides]]` aren't links. A one-word TOML table like
+`[[bin]]` still looks like a memory id.
+
+- `project_memory_read` with `id` adds "Links:" (each target with its title and description, or
+  title and why) and "Linked from:" (entries whose text links here). At most 5 each, then
+  "and N more". A missing target is listed as "(missing)".
+- Saves warn about targets that don't exist (see "Save hints").
+- `project_memory_remove` names the entries that still link to the removed id.
+- Links don't go into the block.
 
 ## Duplicate check
 
@@ -152,7 +216,9 @@ are not compared.
   `projectKey`, which stays the same when a project is added again and is shared by all clones of
   a git remote. For a folder without git it includes the path, so moving the folder starts a new
   memory. Hosts that report no keys at all fall back to `path:<project root>`.
-- The hook adds the three tools and appends the block to the system prompt.
+- The hook adds the three tools and appends the block to the system prompt. The read and remove
+  tools are built once. The save tool is the one for the save policy the hook read, so its
+  description matches the setting.
 - For Claude agents it also sets `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` in the launch environment,
   so Claude Code's own auto-memory stays off and the project keeps one memory that every provider
   sees. The `turnOffClaudeMemory` setting (on by default, and on when the stored settings predate
@@ -267,8 +333,9 @@ The Project memory workspace panel (`client/memory-panel.tsx`):
    runs `open` or `xdg-open` on the daemon machine and doesn't work on Windows, so the path is
    shown too.
 2. A notice when the rollout file leaves this project out.
-3. Review, only when needed: status memories that aren't fresh, labelled with their age, with
-   **Still true** and **Delete**, and a warning when the block is over 90% of the budget.
+3. Review, only when needed: status memories that aren't fresh, labelled with their age, and
+   context and gotcha memories older than 90 days, each with **Still true** and **Delete**. Also a
+   warning when the block is over 90% of the budget.
 4. Memories grouped as Status, Context and Gotchas. A row opens to the body, with Edit and Delete.
 5. Decisions with why and date. A row opens to the details. Superseded ones are collapsed.
 6. Recent changes with Undo.
@@ -287,8 +354,10 @@ and reopens run one at a time. An agent's own write doesn't make its block stale
 else changed too.
 
 The hash covers the project name, every memory's id, type, title and description, status bodies
-and their `updated`, and the id, title, why and date of active decisions. Nothing that depends on
-the clock counts, so a status memory going from fresh to unconfirmed to stale is not a change.
+and their `updated`, whether other memories have a body, and the id, title, why, date and
+whether there are details of active decisions. Nothing that depends on the clock counts, so a
+status memory going from fresh to unconfirmed to stale, or a context memory getting its "not
+confirmed since" marker, is not a change. Still true on a context or gotcha memory isn't one either.
 
 A reopen reloads the chat from the provider's history. That removes plugin rows (including the
 Undo rows) and can stop background work the provider doesn't report to Paseo, such as Claude Code

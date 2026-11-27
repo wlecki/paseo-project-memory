@@ -66,3 +66,27 @@ export function findSimilar(text: string, title: string, entries: Entry[]): Cand
     .slice(0, MAX_CANDIDATES)
     .map((item) => item.candidate);
 }
+
+/** Openings that name a topic instead of stating a fact ("Where the repos live"). */
+const LABEL_START = /^(where|which|things)\s/i;
+/**
+ * "How" and "What" also start facts ("What the user calls sync is the export job"), so they only
+ * count in a short description ("How deploys work").
+ */
+const QUESTION_START = /^(how|what)\s/i;
+const QUESTION_MAX_WORDS = 8;
+/** A description whose words are mostly the title's words just repeats it. */
+const TITLE_REPEAT_SHARE = 0.8;
+
+/** True when a description reads like a topic label rather than the fact itself. */
+export function looksLikeLabel(description: string, title: string): boolean {
+  const text = description.trim();
+  if (LABEL_START.test(text)) return true;
+  if (QUESTION_START.test(text) && text.split(/\s+/).length < QUESTION_MAX_WORDS) return true;
+  const mine = wordsOf(description);
+  if (!mine.size) return false;
+  const theirs = wordsOf(title);
+  let shared = 0;
+  for (const word of mine) if (theirs.has(word)) shared += 1;
+  return shared / mine.size >= TITLE_REPEAT_SHARE;
+}

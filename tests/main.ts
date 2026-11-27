@@ -229,20 +229,24 @@ writeFileSync(folder + "/memories/edge-six.md", `---\ntitle: Edge six\ndescripti
 writeFileSync(folder + "/memories/edge-seven.md", `---\ntitle: Edge seven\ndescription: seven days\ntype: status\nupdated: ${daysAgo(7)}\n---\nseven\n`);
 doc = await store.loadDoc(project);
 const block = prompt.buildInjection(doc, "careful", now);
-const iStatus = block.indexOf("## Current status"), iIndex = block.indexOf("## Memory index"), iDec = block.indexOf("## Decisions"), iUse = block.indexOf("How to use it");
+const iStatus = block.indexOf("## Current status"), iIndex = block.indexOf("## Memory index"), iDec = block.indexOf("## Decisions"), iUse = block.indexOf("The user's current instructions override this memory.");
 ok(iStatus > 0 && iStatus < iIndex && iIndex < iDec && iDec < iUse, "block order");
-ok(/### \[current-refactor\] Current refactor \(updated 2 days ago\)\nSTEP-3 of 5 done/.test(block), "fresh status in full with age");
+ok(/### \[current-refactor\] Current refactor \(updated 2 days ago\)\nmoving auth\nSTEP-3 of 5 done/.test(block), "fresh status in full with age, description, then body");
 ok(/- \[old-migration\][^\n]*\(not confirmed for 10 days\)/.test(block) && !block.includes("old body") && !block.includes("### [old-migration]"), "4th status: index only, marked not confirmed");
-ok(/\[edge-six\][^\n]*\n/.test(block) && !/edge-six[^\n]*(stale|not confirmed)/.test(block) && block.includes("### [edge-seven] Edge seven (not confirmed for 7 days, check before relying on it)\nseven"), "7-day boundary");
+ok(/\[edge-six\][^\n]*\n/.test(block) && !/edge-six[^\n]*(stale|not confirmed)/.test(block) && block.includes("### [edge-seven] Edge seven (not confirmed for 7 days, check before relying on it)\nseven days\nseven"), "7-day boundary");
 ok(!block.includes("stale since"), "nothing stale under 30 days");
 ok(block.indexOf("Status:") < block.indexOf("Context:") && block.indexOf("Context:") < block.indexOf("Gotchas:"), "index grouped by type");
 ok(/- \[d6\] \d{4}-\d{2}-\d{2}: Tabs over spaces/.test(block), "decision line");
 ok(!block.slice(iDec).includes("[d1]"), "superseded d1 not in block");
-ok(block.includes("current instructions override") && block.includes("AGENTS.md") && block.includes("Subagents can only read") && block.includes("`updates: <id>`") && block.includes('A status marked "not confirmed" or stale may be out of date: check it before you rely on it.') && block.includes("If the project keeps its own decision records (for example docs/decisions, ADRs, or notes linked from AGENTS.md), write the decision there and don't save it here too. Save here only decisions the project has no place for.") && block.includes("If the work is done, remove it."), "usage paragraph content");
-ok(block.split("\n")[1] === "Titles are not the whole entry. Before you work on something a decision or memory covers, read it with project_memory_read.", "block head second line");
-ok(block.includes("Save policy (careful)") && !block.includes("liberal"), "careful policy text");
+{
+  const usagePart = block.slice(iUse);
+  ok(usagePart.split("\n").length === 3 && usagePart.includes("AGENTS.md") && usagePart.includes("`@AGENTS.md`") && usagePart.includes("Never save secrets") && usagePart.includes("Save policy: careful.") && usagePart.includes("project_memory_save"), "short usage: 3 lines, rules, secrets, policy name, pointer to the save tool");
+  ok(!block.includes("If the project keeps its own decision records") && !block.includes("only if verified") && !block.includes("If the work is done, remove it."), "full policy text is not in the block");
+}
+ok(block.split("\n")[1] === "Titles are not the whole entry. Entries marked (+ details) have more to read: before you work on their topic, read them with project_memory_read.", "block head second line");
+ok(block.includes("Save policy: careful. Save decisions the user settles, facts you verified, the state of unfinished work when you stop, and gotchas you actually hit. Update an entry (`updates: <id>`) instead of adding a similar one. Subagents can only read.") && !block.includes("liberal"), "careful policy line says what it means");
 const lib = prompt.buildInjection(doc, "liberal", now);
-ok(lib.includes("Save policy (liberal)") && !lib.includes("only if verified"), "liberal policy text");
+ok(lib.includes("Save policy: liberal. Save anything you judge useful for future agents in this project. Update an entry") && !lib.includes("only if verified"), "liberal policy line");
 ok(prompt.measureBlock(doc, now) === Math.max(Buffer.byteLength(block), Buffer.byteLength(lib)), "measure = max of policies");
 const snap2 = await handlers.handleGet({ workspaceId: "ws1" }, { paseo });
 ok(snap2.staleStatus.includes("old-migration") && snap2.staleStatus.includes("edge-seven") && !snap2.staleStatus.includes("current-refactor"), "staleStatus in snapshot");
@@ -287,9 +291,9 @@ ok(prompt.buildInjection(emptyDoc, "careful", now).includes("Nothing recorded ye
   const statusPart = bz.slice(bz.indexOf("## Current status"), bz.indexOf("## Memory index"));
   ok((statusPart.match(/^### /gm) ?? []).length === 3, "3 fresh status in full");
   const indexPart = bz.slice(bz.indexOf("## Memory index"), bz.indexOf("## Decisions"));
-  ok((indexPart.match(/^- \[status-/gm) ?? []).length === 4 && !/stale/.test(indexPart), "4th fresh status in index, not stale");
-  const decPart = bz.slice(bz.indexOf("## Decisions"), bz.indexOf("How to use it"));
-  ok((decPart.match(/^- \[d\d+\]/gm) ?? []).length === 15 && decPart.includes("- 1 older decisions not shown."), "15 decisions + note");
+  ok((indexPart.match(/^- \[status-/gm) ?? []).length === 1 && !/stale/.test(indexPart), "only the 4th fresh status in the index, not stale");
+  const decPart = bz.slice(bz.indexOf("## Decisions"), bz.indexOf("The user's current instructions"));
+  ok((decPart.match(/^- \[d\d+\]/gm) ?? []).length === 16 && /^- \[d1\] \d{4}-\d{2}-\d{2}: Decision number 1 zz1\n\n?$/m.test(decPart) && !decPart.includes("older decisions not shown") && !decPart.includes("why: w1\n"), "15 decisions with why, the 16th title-only");
   ok(/- \[d16\] \d{4}-\d{2}-\d{2}: Decision number 16 zz16\n  why: w16\n- \[d15\]/.test(decPart), "why on the line under the decision");
   await store.saveDecision(pz, user, { title: "Decision without reason", force: true });
   const bn = prompt.buildInjection(await store.loadDoc(pz), "careful", new Date());
@@ -312,10 +316,10 @@ ok(prompt.buildInjection(emptyDoc, "careful", now).includes("Nothing recorded ye
   const hash = refresh.contentHash(da);
   const blocks: Record<number, string> = {};
   for (const n of [6, 7, 30, 31]) blocks[n] = prompt.buildInjection(da, "careful", at(n));
-  ok(blocks[6].includes("### [aging-work] Aging work (updated 6 days ago)\nAGING-BODY") && !/aging-work[^\n]*(stale|not confirmed)/.test(blocks[6]), "6 days: fresh");
-  ok(blocks[7].includes("### [aging-work] Aging work (not confirmed for 7 days, check before relying on it)\nAGING-BODY") && blocks[7].includes("- [aging-work] Aging work: halfway (not confirmed for 7 days)"), "7 days: unconfirmed, body shown");
-  ok(blocks[30].includes("### [aging-work] Aging work (not confirmed for 30 days, check before relying on it)\nAGING-BODY") && !/aging-work[^\n]*stale/.test(blocks[30]), "30 days: still unconfirmed, body shown");
-  ok(!blocks[31].includes("AGING-BODY") && !blocks[31].includes("## Current status") && blocks[31].includes(`- [aging-work] Aging work: halfway (stale since ${format.addDays(base, 31)})`), "31 days: stale, index only");
+  ok(blocks[6].includes("### [aging-work] Aging work (updated 6 days ago)\nhalfway\nAGING-BODY") && !/aging-work[^\n]*(stale|not confirmed)/.test(blocks[6]), "6 days: fresh");
+  ok(blocks[7].includes("### [aging-work] Aging work (not confirmed for 7 days, check before relying on it)\nhalfway\nAGING-BODY") && !blocks[7].includes("- [aging-work]"), "7 days: unconfirmed, body shown, not repeated in the index");
+  ok(blocks[30].includes("### [aging-work] Aging work (not confirmed for 30 days, check before relying on it)\nhalfway\nAGING-BODY") && !/aging-work[^\n]*stale/.test(blocks[30]), "30 days: still unconfirmed, body shown");
+  ok(!blocks[31].includes("AGING-BODY") && !blocks[31].includes("## Current status") && blocks[31].includes(`- [aging-work] Aging work: halfway (+ details) (stale since ${format.addDays(base, 31)})`), "31 days: stale, index only");
   ok(prompt.staleStatusIds(da, at(6)).length === 0 && prompt.staleStatusIds(da, at(7)).length === 1 && prompt.staleStatusIds(da, at(31)).length === 1, "staleStatusIds: 7 days or older");
   ok(prompt.unconfirmedStatusIds(da, at(30)).length === 1 && prompt.unconfirmedStatusIds(da, at(31)).length === 0, "unconfirmedStatusIds stop after 30 days");
   ok(new Set([blocks[6], blocks[7], blocks[31]]).size === 3 && refresh.contentHash(await store.loadDoc(pa)) === hash, "fresh to unconfirmed to stale: block changes, hash does not");
@@ -334,7 +338,7 @@ ok(prompt.buildInjection(emptyDoc, "careful", now).includes("Nothing recorded ye
 }
 
 // --- decision records sentence in the save tool
-ok(save.description.includes("If the project keeps its own decision records (for example docs/decisions, ADRs, or notes linked from AGENTS.md), write the decision there and don't save it here too. Save here only decisions the project has no place for."), "save tool description has the decision records sentence");
+ok(save.description.includes("If the project keeps its own decision records (docs/decisions, ADRs, notes linked from AGENTS.md), write decisions there instead."), "save tool description has the decision records sentence");
 
 // --- delete RPC, open folder, watch
 {

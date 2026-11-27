@@ -8,15 +8,17 @@ Project memory gives every agent in a project the same picture: what was decided
 
 **How agents use it**
 
-- When a session opens, the agent gets up to 3 recent status notes in full, a one-line index of every memory and the newest decisions with their reasons. It reads the rest with `project_memory_read` when it needs it.
+- When a session opens, the agent gets up to 3 recent status notes in full, a one-line index of the other memories and the newest decisions with their reasons. A few older decisions follow by title only. Entries with more to read are marked "(+ details)", and the agent reads them with `project_memory_read` before it works on their topic.
+- Notes and decisions can link each other with `[[id]]`. Reading an entry also lists what it links to and what links to it.
 - Agents save with `project_memory_save`: decisions you settle (unless the project keeps its own decision records, then they write them there), facts they verified, the state of work they stop halfway, and gotchas they actually hit. A "liberal" setting lets them save anything they find useful.
 - Similar entries are caught before saving, so agents update a note instead of adding a second one.
+- After a save, agents get short hints, for example when a description names a topic instead of stating the fact, or a link points to nothing. Hints never block a save.
 - Each save shows up in that agent's chat with Undo and Edit.
 
 **Staying small**
 
 - What's loaded every time is limited to 12 KB, and a project's memory files to 64 KB. Past that, saves that add more are refused until something is merged, shortened or removed.
-- Status notes not updated for 7 days are marked "not confirmed" but still shown in full. After 30 days they're stale and only listed in the index. The panel lists both for review, and "Still true" keeps one current.
+- Status notes not updated for 7 days are marked "not confirmed" but still shown in full. After 30 days they're stale and only listed in the index. Context notes and gotchas not updated for 90 days are marked "not confirmed since" their month on their index line, but are never hidden. The panel lists all of these for review, and "Still true" keeps one current.
 
 **Where it's stored**
 

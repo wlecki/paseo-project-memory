@@ -102,8 +102,8 @@ const lastLog = () => JSON.parse(readFileSync(folder + "/changes.json", "utf8"))
   ok(r.isError, "decision id refused for memory updates");
   ok(save.description.includes("Use `supersedes` only when the user changed the decision. To correct or add to a decision, use `updates: <id>`."), "save tool hint");
   ok(remove.description.includes("Use `supersedes` only when the user changed the decision. To correct or add to a decision, use `updates: <id>`."), "remove tool hint");
-  ok(save.description.includes("Progress and open work don't go in a decision's details: save them as a status memory."), "save tool: progress not in details");
-  ok(save.description.includes("Follow the save policy (in your Project memory block, or at the end of project_memory_read)"), "save tool: policy pointer");
+  ok(save.description.includes("Progress and open work go in a status memory, not in details."), "save tool: progress not in details");
+  ok(save.description.includes("Save policy (careful)") && save.input.shape.title.description.includes("a short name of 2 to 5 words") && save.description.includes("remove it when the work is done"), "save tool: full policy text");
 }
 
 // --- 5. "# install" in details round-trips
@@ -147,8 +147,8 @@ const lastLog = () => JSON.parse(readFileSync(folder + "/changes.json", "utf8"))
     ok(Buffer.byteLength(block, "utf8") <= BUDGET, `${policy} block within budget in bytes (${Buffer.byteLength(block, "utf8")})`);
     ok(block.endsWith("\n[cut to fit the memory budget]") && !block.includes("�"), `${policy} block cut cleanly`);
   }
-  const statusPart = prompt.buildInjection(doc, "careful", new Date()).split("### [fresh-0]")[1].split("\n")[1];
-  ok(Buffer.byteLength(statusPart, "utf8") <= 1536 && statusPart.endsWith("…"), "status body cut in bytes");
+  const statusPart = prompt.buildInjection(doc, "careful", new Date()).split("### [fresh-0]")[1].split("\n")[2];
+  ok(Buffer.byteLength(statusPart, "utf8") <= 1536 && statusPart.endsWith(" (cut, read it for the rest)"), "status body cut in bytes, with a note");
   ok(format.truncateBytes("ab😀cd", 5, "") === "ab" && format.truncateBytes("abc", 5) === "abc", "truncateBytes keeps characters whole");
 }
 

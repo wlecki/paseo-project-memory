@@ -15,7 +15,7 @@ const today = new Date().toISOString().slice(0, 10);
 ok(doc.decisions.find((d: any) => d.title.startsWith("Brand"))?.date.length === 10, "default date set");
 const block = prompt.buildInjection(doc, "careful", new Date());
 ok(block.indexOf("Brand new choice") < block.indexOf("Old choice"), "newer decision listed first");
-ok(block.includes("Don't save what's already in AGENTS.md"), "duplication guidance in block");
+ok(!block.includes("Don't save what's already in AGENTS.md") && tools.saveMemoryTool.description.includes("Don't save what's already in AGENTS.md"), "duplication guidance moved from the block to the save tool");
 for (const bad of ["2026-13-01", "2026-02-30", "yesterday", "2999-01-01"]) {
   try { await store.saveDecision(p, a, { title: `Bad date ${bad} decision`, date: bad, force: true }); ok(false, "bad date refused " + bad); }
   catch (e: any) { ok(e instanceof store.MemoryRefusal, `bad date refused ${bad}: ${e.message}`); }

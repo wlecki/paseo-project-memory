@@ -3,7 +3,7 @@ import { WORKSPACE_ID_PATTERN } from "../shared/memory";
 import { resolveProject } from "./project";
 import { buildInjection } from "./prompt";
 import { MemoryRefusal, loadDoc } from "./store";
-import { memoryToolsFor } from "./tools";
+import { makeReadTool, removeMemoryTool, saveToolFor } from "./tools";
 import { contentHash, forgetAgent, recordInjection } from "./refresh";
 import { cwdAllowed, hookEnabledFor } from "./rollout";
 import { readHookSettings, type MemorySettingsHandle } from "./settings";
@@ -25,7 +25,7 @@ function timeout(ms: number): Promise<undefined> {
  * A throw here would fail the agent open, so any error just skips this plugin's additions.
  */
 export function registerSessionHook(server: PluginServerContext, settings: MemorySettingsHandle): () => void {
-  const memoryTools = memoryToolsFor(settings);
+  const readTool = makeReadTool(settings);
   return server.addHook("agent.open.before", async ({ request }, { paseo }) => {
     try {
       if (request.purpose !== "interactive" || request.background) return;
@@ -43,12 +43,14 @@ export function registerSessionHook(server: PluginServerContext, settings: Memor
           }),
           readHookSettings(settings),
         ]);
-        const turnOffClaudeMemory = hookSettings.turnOffClaudeMemory;
+        const { turnOffClaudeMemory, savePolicy } = hookSettings;
+        // The save tool's description carries the policy, so it's picked per session open.
+        const tools = [readTool, saveToolFor(savePolicy), removeMemoryTool];
         if (doc instanceof MemoryRefusal) {
-          return { project, hash: null, turnOffClaudeMemory, block: `Project memory couldn't load: ${doc.message}` };
+          return { project, hash: null, turnOffClaudeMemory, tools, block: `Project memory couldn't load: ${doc.message}` };
         }
-        const block = buildInjection(doc, hookSettings.savePolicy, new Date());
-        return { project, hash: contentHash(doc), turnOffClaudeMemory, block };
+        const block = buildInjection(doc, savePolicy, new Date());
+        return { project, hash: contentHash(doc), turnOffClaudeMemory, tools, block };
       })();
       const result = await Promise.race([additions, timeout(HOOK_TIMEOUT_MS)]);
       if (result === undefined) {
@@ -64,7 +66,7 @@ export function registerSessionHook(server: PluginServerContext, settings: Memor
       return {
         ...request,
         env,
-        tools: [...request.tools, ...memoryTools],
+        tools: [...request.tools, ...result.tools],
         appendSystemPrompt: [...(request.appendSystemPrompt ?? []), injection],
       };
     } catch (error) {

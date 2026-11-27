@@ -46,7 +46,7 @@ import {
   type MemoryDoc,
 } from "./format";
 import { findSimilar, type Candidate } from "./similar";
-import { contentHash, measureBlock } from "./prompt";
+import { contentHash, measureBlock, measureGrowth } from "./prompt";
 
 export const DATA_ROOT = path.join(
   process.env.PASEO_HOME || path.join(homedir(), ".paseo"),
@@ -417,7 +417,12 @@ function kb(bytes: number): string {
  */
 function checkLimits(before: MemoryDoc, after: MemoryDoc, now: Date, block = true): void {
   const blockAfter = block ? measureBlock(after, now) : 0;
-  if (blockAfter > INJECT_BUDGET_BYTES && blockAfter > measureBlock(before, now)) {
+  // Growth is also checked without the decision title lines and the details markers.
+  if (
+    blockAfter > INJECT_BUDGET_BYTES &&
+    blockAfter > measureBlock(before, now) &&
+    measureGrowth(after, now) > measureGrowth(before, now)
+  ) {
     throw new MemoryRefusal(
       `Memory is full: merge, shorten or remove something. The always-loaded block would be ${kb(blockAfter)} KB, ` +
         `over the ${INJECT_BUDGET_BYTES / 1024} KB limit. Shorten long descriptions or status bodies, merge memories ` +
@@ -500,6 +505,8 @@ export interface MutationResult {
   hashAfter: string;
   /** Set by saveMemory when an update changed the memory's title. */
   titleChanged?: boolean;
+  /** Set by saveMemory when an update changed the body but left the description as it was. */
+  descriptionKept?: boolean;
 }
 
 /** Where an agent change's chat row goes. */
@@ -674,6 +681,7 @@ export async function saveMemory(
     input.description === undefined ? undefined : cleanLine(input.description, MEMORY_DESCRIPTION_MAX, "The description");
   const body = input.body === undefined ? undefined : cleanBody(input.body);
   let titleChanged = false;
+  let descriptionKept = false;
   const result = await mutate(
     project,
     actor,
@@ -686,6 +694,7 @@ export async function saveMemory(
           throw new MemoryRefusal(`updates: memory "${input.updates}" does not exist. Read the memory index again for current ids.`);
         }
         titleChanged = title !== undefined && title !== target.title;
+        descriptionKept = body !== undefined && body !== target.body && (description ?? target.description) === target.description;
         const onlyDate = [title, description, input.type, body].every((value) => value === undefined);
         Object.assign(target, {
           title: title ?? target.title,
@@ -731,7 +740,7 @@ export async function saveMemory(
     },
     rowTarget,
   );
-  return result.change ? { ...result, titleChanged } : result;
+  return result.change ? { ...result, titleChanged, descriptionKept } : result;
 }
 
 export interface SaveDecisionInput {
@@ -913,7 +922,7 @@ export function removeEntry(
   );
 }
 
-/** Resets a memory's age without changing its content. */
+/** Resets a memory's age without changing its content. Works for every memory type. */
 export function markStillTrue(project: ProjectRef, actor: Actor, id: string): Promise<MutationResult> {
   return mutate(project, actor, "still-true", (doc, { date }) => {
     const target = findMemory(doc, id);

@@ -10,6 +10,7 @@ import {
   MEMORY_BODY_MAX,
   MEMORY_DESCRIPTION_MAX,
   MEMORY_TITLE_MAX,
+  OLD_NOTE_DAYS,
   type DecisionEntry,
   type MemoryChange,
   type MemoryEntry,
@@ -23,7 +24,7 @@ import {
   updateMemoryRpc,
   watchMemorySubscription,
 } from "../shared/memory";
-import { MEMORY_TYPES, changeLabel, errorMessage, formatKb, formatStatusAge, formatWhen, oneLine } from "./format";
+import { MEMORY_TYPES, changeLabel, errorMessage, formatAge, formatKb, formatStatusAge, formatWhen, oneLine } from "./format";
 
 type Theme = PluginWorkspacePanelProps["theme"];
 
@@ -328,7 +329,13 @@ function Expandable({
   );
 }
 
-type Review = "unconfirmed" | "stale" | null;
+/** Status: unconfirmed or stale. Context and gotcha: old (more than OLD_NOTE_DAYS). */
+type Review = "unconfirmed" | "stale" | "old" | null;
+
+function reviewAge(entry: MemoryEntry, review: Review, now: number): string {
+  if (review === "old") return formatAge(entry.updated, now);
+  return entry.type === "status" ? formatStatusAge(entry.updated, review, now) : "";
+}
 
 function MemoryRow({ workspaceId, styles, theme, entry, review, now }: Shared & { entry: MemoryEntry; review: Review; now: number }) {
   const toast = useToast();
@@ -409,7 +416,7 @@ function MemoryRow({ workspaceId, styles, theme, entry, review, now }: Shared & 
     );
   }
 
-  const age = entry.type === "status" ? formatStatusAge(entry.updated, review, now) : "";
+  const age = reviewAge(entry, review, now);
   const meta = [entry.id, entry.by].filter(Boolean).join(" · ");
 
   return (
@@ -611,7 +618,7 @@ function StaleItem({ workspaceId, styles, theme, entry, review, now }: Shared & 
     },
     onError: (error) => toast.error(errorMessage(error, "Could not update.")),
   });
-  const age = formatStatusAge(entry.updated, review, now);
+  const age = reviewAge(entry, review, now);
 
   return (
     <View style={styles.reviewItem}>
@@ -742,12 +749,15 @@ export function MemoryPanel({ theme, layout, workspaceId }: PluginWorkspacePanel
     const memories = data?.memories ?? [];
     const stale = new Set(data?.staleStatus ?? []);
     const unconfirmed = new Set(data?.unconfirmedStatus ?? []);
-    const review = (id: string): Review => (unconfirmed.has(id) ? "unconfirmed" : stale.has(id) ? "stale" : null);
+    const old = new Set(data?.oldNotes ?? []);
+    const review = (id: string): Review =>
+      unconfirmed.has(id) ? "unconfirmed" : stale.has(id) ? "stale" : old.has(id) ? "old" : null;
     const byNewest = (a: MemoryEntry, b: MemoryEntry) => b.updated.localeCompare(a.updated);
     const status = memories.filter((m) => m.type === "status");
     return {
       review,
       staleEntries: status.filter((m) => stale.has(m.id)),
+      oldEntries: memories.filter((m) => m.type !== "status" && old.has(m.id)),
       status: [
         ...status.filter((m) => !stale.has(m.id)).sort(byNewest),
         ...status.filter((m) => stale.has(m.id)).sort(byNewest),
@@ -769,7 +779,7 @@ export function MemoryPanel({ theme, layout, workspaceId }: PluginWorkspacePanel
   const nearFull = used > limit * WARN_RATIO;
   const meterColor = full ? theme.colors.statusDanger : nearFull ? theme.colors.statusWarning : theme.colors.foregroundMuted;
   const percent = Math.round((used / limit) * 100);
-  const needsReview = groups.staleEntries.length > 0 || nearFull;
+  const needsReview = groups.staleEntries.length > 0 || groups.oldEntries.length > 0 || nearFull;
   const isEmpty = (data?.memories.length ?? 0) === 0 && decisions.length === 0;
 
   const memorySection = (title: string, entries: MemoryEntry[]) =>
@@ -850,6 +860,14 @@ export function MemoryPanel({ theme, layout, workspaceId }: PluginWorkspacePanel
               ) : null}
               {groups.staleEntries.map((entry) => (
                 <StaleItem key={entry.id} {...shared} entry={entry} review={groups.review(entry.id)} now={now} />
+              ))}
+              {groups.oldEntries.length > 0 ? (
+                <Text style={[styles.meta, { paddingHorizontal: layout.compact ? 10 : 12, paddingTop: 4 }]}>
+                  These notes haven't changed in over {OLD_NOTE_DAYS} days. Are they still true?
+                </Text>
+              ) : null}
+              {groups.oldEntries.map((entry) => (
+                <StaleItem key={entry.id} {...shared} entry={entry} review="old" now={now} />
               ))}
             </View>
           ) : null}

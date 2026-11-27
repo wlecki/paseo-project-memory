@@ -34,9 +34,9 @@ ok(prompt.measureBlock(doc, new Date()) > BUDGET, "over budget by hand edit");
 const inj = prompt.buildInjection(doc, "careful", new Date());
 ok(Buffer.byteLength(inj) <= BUDGET && /more not shown; call project_memory_read/.test(inj), "injection cut to fit when over by hand");
 const first = doc.memories.find((m: any) => m.id.startsWith("topic-"));
-let r = await store.updateMemory(pb, user, first.id, { title: first.title, description: "short", type: "context", body: "" }).then(() => "ok", (e: any) => e.message);
+let r = await store.updateMemory(pb, user, first.id, { title: first.title, description: "short", type: "context", body: "a" }).then(() => "ok", (e: any) => e.message);
 ok(r === "ok", "shrinking change allowed while over budget: " + r);
-r = await store.updateMemory(pb, user, first.id, { title: first.title, description: "short but a little longer now", type: "context", body: "" }).then(() => "ok", (e: any) => e.message);
+r = await store.updateMemory(pb, user, first.id, { title: first.title, description: "short but a little longer now", type: "context", body: "a" }).then(() => "ok", (e: any) => e.message);
 ok(/Memory is full/.test(r), "growing change refused while over budget");
 r = await store.updateMemory(pb, user, first.id, { title: first.title, description: "short", type: "context", body: "a long context body is not in the block ".repeat(20) }).then(() => "ok", (e: any) => e.message);
 ok(r === "ok", "context body growth allowed (block unchanged): " + r);
@@ -122,14 +122,15 @@ async function openWith(read: () => Promise<any>) {
   return h({ request: req("a" + Math.random()) }, { paseo, signal: new AbortController().signal });
 }
 let out = await openWith(async () => ({ status: "ready", revision: "1", values: { savePolicy: "liberal", autoRefresh: false } }));
-ok(out.appendSystemPrompt[0].includes("Save policy (liberal)") && out.tools.length === 3, "hook uses liberal setting");
+ok(out.appendSystemPrompt[0].includes("Save policy: liberal.") && out.tools.length === 3, "hook uses liberal setting");
+ok(out.tools[1].description.includes("Save policy (liberal)") && !out.tools[1].description.includes("Save policy (careful)"), "hook: save tool description has the liberal policy");
 out = await openWith(async () => ({ status: "invalid", revision: "1", error: "x" }));
-ok(out.appendSystemPrompt[0].includes("Save policy (careful)"), "invalid settings fall back to careful");
+ok(out.appendSystemPrompt[0].includes("Save policy: careful.") && out.tools[1].description.includes("Save policy (careful)"), "invalid settings fall back to careful");
 out = await openWith(async () => { throw new Error("boom"); });
-ok(out.appendSystemPrompt[0].includes("Save policy (careful)"), "throwing settings fall back to careful");
+ok(out.appendSystemPrompt[0].includes("Save policy: careful."), "throwing settings fall back to careful");
 const t0 = Date.now();
 out = await openWith(() => new Promise(() => {}));
-ok(out.appendSystemPrompt[0].includes("Save policy (careful)") && Date.now() - t0 < 3000, "hanging settings fall back to careful in time");
+ok(out.appendSystemPrompt[0].includes("Save policy: careful.") && Date.now() - t0 < 3000, "hanging settings fall back to careful in time");
 let bg: any; hookMod.registerSessionHook({ addHook: (_n: string, f: any) => { bg = f; return () => {}; } } as any, { read: async () => ({ status: "ready", values: { savePolicy: "careful" } }) } as any);
 ok((await bg({ request: { ...req("b"), background: true } }, { paseo })) === undefined, "background agents get nothing");
 
