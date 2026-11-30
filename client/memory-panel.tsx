@@ -836,7 +836,7 @@ export function MemoryPanel({ theme, layout, workspaceId }: PluginWorkspacePanel
         <ScrollView contentContainerStyle={styles.content}>
           {!data.hookEnabled ? (
             <Text style={styles.notice}>
-              Project memory isn't enabled for this project, so its agents don't get it yet.
+              This project is left out in rollout.json, so its agents don't get project memory. You can still edit it here.
             </Text>
           ) : null}
           {needsReview ? (

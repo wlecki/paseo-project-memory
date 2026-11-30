@@ -8,7 +8,7 @@ const POLICIES: readonly { value: SavePolicy; label: string; hint: string }[] = 
   {
     value: "careful",
     label: "Careful",
-    hint: "Agents save decisions you settle, facts they verified, status of unfinished work, and gotchas they actually hit.",
+    hint: "Agents save decisions you settle, facts they verified, the state of work they stop halfway, and gotchas they actually hit.",
   },
   {
     value: "liberal",
@@ -29,7 +29,7 @@ const CONS = [
 ];
 
 const SCOPE =
-  "Only idle agents you talk to directly are reopened, and only when Paseo reports no background work for them. Subagents, background helpers and agents whose provider ignores added system instructions are skipped. With this off, agents get changes at their next session start, and the read tool always returns the current memory.";
+  "Only idle agents you talk to directly are reopened, and only when Paseo reports no background work for them. Subagents, background agents and agents whose provider ignores added system instructions are skipped. With this off, agents get changes at their next session start, and the read tool always returns the current memory.";
 
 export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
   const settings = useSettings(memorySettings);
@@ -159,9 +159,9 @@ export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
           <Text style={styles.title}>Give memory to background agents</Text>
           <Text style={styles.hint}>
             On by default. Paseo hides some agents from the UI, for example subagents started by
-            another agent. Many do real work, so they get project memory too (read-only for
-            subagents). Turn off to keep short helper tasks lean. Applies at each agent's next
-            session start.
+            another agent. Many of them do real work, so they get project memory too (subagents
+            can only read it). Turn off to keep short helper tasks lean. Applies at each agent's
+            next session start.
           </Text>
         </View>
         <Pressable

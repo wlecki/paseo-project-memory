@@ -1,7 +1,7 @@
 # Project memory design
 
 How the plugin works, for contributors. Numbers come from `shared/memory.ts` unless a section names
-another file. If this document and the code disagree, the code wins: please fix the document.
+another file. If this document and the code disagree, the code is right: fix the document.
 
 ## Goal
 
@@ -49,11 +49,10 @@ Status memories age in three steps. `server/prompt.ts` decides it from `updated`
 
 Context and gotcha memories updated more than 90 days ago (`OLD_NOTE_DAYS`) get a marker with
 their month on their index line, for example "(not confirmed since 2026-08)", and show up in the
-panel's Review list. They are
-never hidden or dropped for age. Memories without a readable date get no marker.
+panel's Review list. They are never hidden or dropped for age. Memories without a readable date get no marker.
 
 Saving a memory with only `updates: <id>` (or **Still true** in the panel, for any type) sets
-`updated` to today without other changes.
+`updated` to today and changes nothing else.
 
 ## Always-loaded block
 
@@ -77,10 +76,11 @@ every interactive agent in the project. In order:
    why):" and title-only lines for older active decisions: at most 15 lines and 1536 bytes
    (`INJECTED_TAIL_MAX`, `INJECTED_TAIL_BYTES`), and only while the block stays within the
    budget. "N older decisions not shown" covers the rest. Superseded decisions are left out.
-5. **Usage:** three short lines. The user's instructions override memory, rules go in
-   `AGENTS.md` (create it if missing, and for Claude Code a `CLAUDE.md` with `@AGENTS.md`), and a
-   last line: never save secrets, what the active save policy means in one sentence, update an
-   entry instead of adding a similar one, subagents can only read, and a pointer to the save tool.
+5. **Usage:** four short lines. The user's instructions override memory. Rules go in
+   `AGENTS.md` (create it if missing, and for Claude Code a `CLAUDE.md` with `@AGENTS.md`). Never
+   save secrets. The last line has the active save policy in one sentence, says to update an
+   entry instead of adding a similar one and that subagents can only read, and points to the save
+   tool.
 
 ### Budget
 
@@ -178,8 +178,8 @@ A memory save adds a hint line to its result when:
   description and drop the body). Checked only when the call sets the body.
 - the body links to ids that don't exist. Checked only when the call sets the body.
 
-A decision save or update adds the same missing-link hint when the call sets its details. Saves that change
-nothing get no hints.
+A decision save or update adds the same missing-link hint when the call sets its details. Saves
+that change nothing get no hints.
 
 ## Links
 
@@ -224,9 +224,9 @@ are not compared.
   so Claude Code's own auto-memory stays off and the project keeps one memory that every provider
   sees. The `turnOffClaudeMemory` setting (on by default, and on when the stored settings predate
   it) controls this.
-- Lookups have 4 s, the whole hook 10 s, the settings read 2 s (then the settings fall back to
-  their defaults). On a timeout or error the agent opens without memory. A folder that is too large to
-  load still gets the tools, plus one line saying why the memory is empty.
+- Timeouts: 4 s for lookups, 10 s for the whole hook, 2 s for the settings read (after that the
+  settings fall back to their defaults). On a timeout or error the agent opens without memory. A
+  folder too large to load still gets the tools, plus one line saying why the memory is empty.
 
 Agents that ignore added system instructions (ACP providers) only get the tools. That's why the
 read tool returns the usage text too.

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.1
+
+- Clearer public texts: README, listing page, design doc and the settings screen. Fixed two wrong statements: hidden top-level agents can save (only subagents are read-only), and the block's usage text has four lines.
+- New settings screenshot.
+
 ## 1.2.0
 
 - Agents that Paseo hides from the UI (background agents) now get project memory, the tools and the Claude Code memory switch. Before, they got nothing, although many of them are subagents doing real work. A new setting, on by default, turns this off.

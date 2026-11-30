@@ -1,7 +1,7 @@
 {
   "id": "project-memory",
   "name": "Project memory",
-  "description": "Decisions and small memories that every agent in a project gets in its prompt",
+  "description": "Decisions and small memories shared by every agent in a project",
   "icon": "assets/icon.png",
   "media": [
     "assets/panel-side.png",
