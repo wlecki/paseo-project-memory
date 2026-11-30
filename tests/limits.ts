@@ -132,7 +132,9 @@ const t0 = Date.now();
 out = await openWith(() => new Promise(() => {}));
 ok(out.appendSystemPrompt[0].includes("Save policy: careful.") && Date.now() - t0 < 3000, "hanging settings fall back to careful in time");
 let bg: any; hookMod.registerSessionHook({ addHook: (_n: string, f: any) => { bg = f; return () => {}; } } as any, { read: async () => ({ status: "ready", values: { savePolicy: "careful" } }) } as any);
-ok((await bg({ request: { ...req("b"), background: true } }, { paseo })) === undefined, "background agents get nothing");
+ok((await bg({ request: { ...req("b"), background: true } }, { paseo }))?.tools?.length === 3, "background agents get memory by default");
+let bgOff: any; hookMod.registerSessionHook({ addHook: (_n: string, f: any) => { bgOff = f; return () => {}; } } as any, { read: async () => ({ status: "ready", values: { savePolicy: "careful", backgroundAgents: false } }) } as any);
+ok((await bgOff({ request: { ...req("b"), background: true } }, { paseo })) === undefined, "background agents get nothing with the setting off");
 
 console.log(`limits: ${pass} passed, ${fail} failed`);
 if (fail) process.exitCode = 1;

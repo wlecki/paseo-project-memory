@@ -37,7 +37,15 @@ ok(r && r.env?.[ENV] === undefined, "codex: no Claude variable");
 r = await open("pi", { savePolicy: "careful", turnOffClaudeMemory: true });
 ok(r && r.env?.[ENV] === undefined, "pi: no Claude variable");
 r = await open("claude", { savePolicy: "careful", turnOffClaudeMemory: true }, { background: true });
-ok(r === undefined, "background helper: hook skipped, nothing changed");
+ok(r && r.env?.[ENV] === "1" && r.tools.length === 3 && r.appendSystemPrompt.length === 1, "background agent: memory, tools and Claude switch by default");
+r = await open("claude", { savePolicy: "careful", turnOffClaudeMemory: true, backgroundAgents: false }, { background: true });
+ok(r === undefined, "background agent with the setting off: hook skipped");
+r = await open("claude", { savePolicy: "careful", turnOffClaudeMemory: true, backgroundAgents: false });
+ok(r && r.tools.length === 3, "setting off only affects background agents");
+r = await open("claude", null, { background: true });
+ok(r && r.tools.length === 3, "unreadable settings: background agents get memory (default on)");
+r = await open("claude", { savePolicy: "careful", turnOffClaudeMemory: true }, { purpose: "history" });
+ok(r === undefined, "history open: hook skipped");
 
 console.log(`claude-memory: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

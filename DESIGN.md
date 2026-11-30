@@ -210,8 +210,9 @@ are not compared.
 
 `server/hook.ts` runs on `agent.open.before`:
 
-- Only interactive agents get memory. Background helper agents and non-interactive sessions are
-  skipped.
+- Interactive agents get memory, including agents Paseo hides from the UI (background agents),
+  unless the `backgroundAgents` setting is off. History opens are skipped. Background agents are
+  not tracked for idle refresh, so a refresh never reopens an agent you can't see.
 - The agent's workspace is mapped to its project (`server/project.ts`). The key is Paseo's
   `projectKey`, which stays the same when a project is added again and is shared by all clones of
   a git remote. For a folder without git it includes the path, so moving the folder starts a new

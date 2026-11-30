@@ -240,7 +240,7 @@ ok(/- \[d6\] \d{4}-\d{2}-\d{2}: Tabs over spaces/.test(block), "decision line");
 ok(!block.slice(iDec).includes("[d1]"), "superseded d1 not in block");
 {
   const usagePart = block.slice(iUse);
-  ok(usagePart.split("\n").length === 3 && usagePart.includes("AGENTS.md") && usagePart.includes("`@AGENTS.md`") && usagePart.includes("Never save secrets") && usagePart.includes("Save policy: careful.") && usagePart.includes("project_memory_save"), "short usage: 3 lines, rules, secrets, policy name, pointer to the save tool");
+  ok(usagePart.split("\n").length === 4 && usagePart.split("\n").some((l: string) => l.startsWith("Save policy: careful.")) && usagePart.includes("AGENTS.md") && usagePart.includes("`@AGENTS.md`") && usagePart.includes("Never save secrets") && usagePart.includes("Save policy: careful.") && usagePart.includes("project_memory_save"), "short usage: 4 lines, rules, secrets, policy on its own line, pointer to the save tool");
   ok(!block.includes("If the project keeps its own decision records") && !block.includes("only if verified") && !block.includes("If the work is done, remove it."), "full policy text is not in the block");
 }
 ok(block.split("\n")[1] === "Titles are not the whole entry. Entries marked (+ details) have more to read: before you work on their topic, read them with project_memory_read.", "block head second line");

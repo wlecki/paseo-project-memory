@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0
+
+- Agents that Paseo hides from the UI (background agents) now get project memory, the tools and the Claude Code memory switch. Before, they got nothing, although many of them are subagents doing real work. A new setting, on by default, turns this off.
+- The save policy has its own line in the always-loaded block, so agents spot it at once.
+- Tested on Claude Code, Codex, Pi and GitHub Copilot (ACP). See "Tested with" in the README.
+
 ## 1.1.0
 
 - Less repetition in the always-loaded block. Status notes shown in full aren't repeated in the index, and start with their description. The usage text is down to three lines, with one line that says what the save policy means. The full save policy moved to the start of the `project_memory_save` description (and stays at the end of a plain `project_memory_read`).

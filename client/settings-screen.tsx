@@ -104,6 +104,9 @@ export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
   const claudeOff = settings.values.turnOffClaudeMemory;
   const toggleClaude = () =>
     void settings.save({ ...settings.values, turnOffClaudeMemory: !claudeOff }, settings.revision);
+  const backgroundOn = settings.values.backgroundAgents;
+  const toggleBackground = () =>
+    void settings.save({ ...settings.values, backgroundAgents: !backgroundOn }, settings.revision);
   const trackStyle = (value: boolean) => [
     styles.track,
     { backgroundColor: value ? theme.colors.accent : theme.colors.border, alignItems: value ? ("flex-end" as const) : ("flex-start" as const) },
@@ -150,6 +153,28 @@ export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
             </Pressable>
           );
         })}
+      </View>
+      <View style={styles.row}>
+        <View style={styles.body}>
+          <Text style={styles.title}>Give memory to background agents</Text>
+          <Text style={styles.hint}>
+            On by default. Paseo hides some agents from the UI, for example subagents started by
+            another agent. Many do real work, so they get project memory too (read-only for
+            subagents). Turn off to keep short helper tasks lean. Applies at each agent's next
+            session start.
+          </Text>
+        </View>
+        <Pressable
+          hitSlop={8}
+          accessibilityRole="switch"
+          accessibilityState={{ checked: backgroundOn, disabled: settings.saving }}
+          accessibilityLabel="Give memory to background agents"
+          disabled={settings.saving}
+          onPress={toggleBackground}
+          style={trackStyle(backgroundOn)}
+        >
+          <View style={styles.knob} />
+        </Pressable>
       </View>
       <View style={styles.row}>
         <View style={styles.body}>

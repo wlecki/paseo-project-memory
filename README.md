@@ -36,6 +36,7 @@ Settings → Project memory:
 
 - **Save policy.** `Careful` (default): agents save decisions you settle, facts they verified, the state of work they stop halfway, and gotchas they actually hit. `Liberal`: agents save anything they think is useful for future agents.
 - **Turn off Claude Code's own memory.** On by default. See below.
+- **Give memory to background agents.** On by default. Paseo hides some agents from the UI, for example subagents started by another agent. Many of them do real work, so they get project memory too (read-only, like every subagent). Turn it off to keep short helper tasks lean.
 - **Refresh open agents when memory changes.** Off by default. When on, idle agents are reopened after a change so they get the new memory right away. A reopen reloads the chat from the provider's history, which removes plugin rows (including the Undo rows), and it can stop background work the provider doesn't report to Paseo, like Claude Code subagents. With it off, agents get changes at their next session start.
 
 ## Claude Code's own memory
@@ -48,16 +49,21 @@ If you want Claude agents to keep Claude Code's memory as well, switch this off 
 
 ## Tested with
 
-Checked on Paseo 0.17.6, in one real project with an agent from each harness:
+Version 1.2.0 was checked on Paseo 0.18.1 with one top-level agent per harness in a real project. Each agent reported its save policy, then saved a memory and removed it again.
 
-| Harness | Memory in the system prompt | Memory tools |
-|---|---|---|
-| Claude Code 2.1.330 | yes | yes |
-| Codex 0.172.0 | yes | yes |
-| Pi 1.6.0 | yes | yes |
-| GitHub Copilot (ACP) | no | yes |
+| Harness | Memory in the system prompt | Save policy seen | Save and remove |
+|---|---|---|---|
+| Claude Code 2.1.332 | yes | yes, in the prompt and the save tool | yes |
+| Codex 0.172.0 | yes | yes, in the prompt and the save tool | yes |
+| Pi 1.7.0 | yes | yes, in the prompt and the save tool | yes |
+| GitHub Copilot CLI 1.0.117 (ACP) | no | yes, in the save tool | yes |
 
-Paseo's ACP adapter doesn't pass system instructions to ACP providers, so ACP agents like Copilot get only the tools. The read tool tells them to call it before they start work, so they can still use the memory, but only if they call it.
+Also checked:
+
+- Agents hidden from the UI (background agents) get the memory too. A hidden Claude subagent started with Claude Code's own memory turned off.
+- The four agents ran at the same time. When one saved a memory that another had just saved, the duplicate check caught it, and same-titled entries got their own ids.
+
+Paseo's ACP adapter doesn't pass system instructions to ACP providers, so ACP agents like Copilot get only the tools. The save tool's description starts with the save policy, so they still save the right things. The read tool tells them to call it before they start work, so they can use the memory, but only if they call it.
 
 Codex needs version 0.121 or newer for the memory in the prompt.
 

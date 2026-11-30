@@ -32,7 +32,7 @@ The Project memory panel shows memories by type and the decisions, with edit, de
 - ACP providers don't support added system instructions, so they only get the tools (tested with GitHub Copilot). Claude Code, Codex and Pi get both.
 - Claude agents that get project memory have Claude Code's own auto-memory turned off, so the project keeps one memory that every provider sees. A setting turns this off. Claude Code run outside Paseo isn't affected.
 - Codex needs version 0.121 or newer.
-- Subagents can read the memory but can't change it. Background helper agents are skipped.
+- Subagents can read the memory but can't change it. Agents Paseo hides from the UI (background agents) get memory too, unless you turn that off in the settings.
 - Running agents see changes at their next session start. An optional setting reopens idle agents right away. A reopen reloads the chat from the provider's history, so plugin rows such as the Undo rows disappear, and it can stop background work the provider doesn't report to Paseo, for example Claude Code subagents. It's off by default.
 - "Open folder" runs on the daemon machine and doesn't work on Windows.
 - Moving a non-git project folder starts a new memory, because the key includes the path.

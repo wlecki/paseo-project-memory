@@ -149,7 +149,9 @@ export function blockUsage(policy: SavePolicy): string[] {
   return [
     OVERRIDE,
     RULES,
-    `${SECRETS} ${POLICY_LINE[policy]} Update an entry (\`updates: <id>\`) instead of adding a similar one. ` +
+    SECRETS,
+    // On its own line so agents find it at a glance.
+    `${POLICY_LINE[policy]} Update an entry (\`updates: <id>\`) instead of adding a similar one. ` +
       "Subagents can only read. The project_memory_save description has the rest.",
   ];
 }

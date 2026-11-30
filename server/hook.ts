@@ -21,14 +21,16 @@ function timeout(ms: number): Promise<undefined> {
 }
 
 /**
- * Gives interactive workspace agents the project memory block and tools.
+ * Gives interactive workspace agents the project memory block and tools, hidden (background)
+ * agents included unless the backgroundAgents setting is off.
  * A throw here would fail the agent open, so any error just skips this plugin's additions.
  */
 export function registerSessionHook(server: PluginServerContext, settings: MemorySettingsHandle): () => void {
   const readTool = makeReadTool(settings);
   return server.addHook("agent.open.before", async ({ request }, { paseo }) => {
     try {
-      if (request.purpose !== "interactive" || request.background) return;
+      // History opens never run a turn. Background (hidden) agents are handled below, by setting.
+      if (request.purpose !== "interactive") return;
       const workspaceId = request.workspaceId;
       if (!workspaceId || !WORKSPACE_ID_PATTERN.test(workspaceId)) return;
       if (!cwdAllowed(request.cwd)) return;
@@ -44,6 +46,7 @@ export function registerSessionHook(server: PluginServerContext, settings: Memor
           readHookSettings(settings),
         ]);
         const { turnOffClaudeMemory, savePolicy } = hookSettings;
+        if (request.background && !hookSettings.backgroundAgents) return undefined;
         // The save tool's description carries the policy, so it's picked per session open.
         const tools = [readTool, saveToolFor(savePolicy), removeMemoryTool];
         if (doc instanceof MemoryRefusal) {
@@ -58,7 +61,8 @@ export function registerSessionHook(server: PluginServerContext, settings: Memor
         return;
       }
       const injection = result.block;
-      if (result.hash === null) forgetAgent(request.agentId);
+      // Hidden agents aren't tracked for idle refresh, so a refresh never reopens an agent you can't see.
+      if (result.hash === null || request.background) forgetAgent(request.agentId);
       else recordInjection(paseo, request.agentId, workspaceId, result.project, request.provider, result.hash);
       // One memory per project: Claude agents that get this one don't also keep Claude Code's own.
       const isClaude = request.provider.split("/")[0] === "claude";

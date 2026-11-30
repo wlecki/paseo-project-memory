@@ -21,5 +21,10 @@ export const memorySettings = defineSettings({
      * project has one memory that every provider shares.
      */
     turnOffClaudeMemory: z.boolean().default(true),
+    /**
+     * Give memory to agents Paseo hides from the UI (background agents). Many do real work, like
+     * hidden subagents. Turn off to keep short helper tasks lean.
+     */
+    backgroundAgents: z.boolean().default(true),
   }),
 });
