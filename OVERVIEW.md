@@ -13,7 +13,7 @@ When an agent's session opens, the plugin adds the project's memory to its syste
 
 - **Decisions:** a choice you settled, with a one-line reason and optional details.
 - **Memories:** small notes. Each one is a context fact, the status of unfinished work, or a gotcha an agent ran into.
-- Rules (how to build, test, commit or deploy) don't go here. Agents add them to the project's `AGENTS.md`, where every tool and teammate sees them.
+- Rules (how to build, test, commit or deploy) don't go here. Agents add them to the project's `AGENTS.md`, where every tool and teammate sees them. If the project has no `AGENTS.md`, agents are told to create one, plus a `CLAUDE.md` that imports it for Claude Code. That's the only change to your repo the plugin asks for, and it shows up like any other file change.
 
 **How agents use it**
 
@@ -39,10 +39,11 @@ The Project memory panel shows memories by type and the decisions, with edit and
 - **Turn off Claude Code's own memory.** On by default. Claude agents that get project memory have Claude Code's auto-memory turned off, so the project keeps one memory that every provider sees. Claude Code run outside Paseo isn't affected.
 - **Give memory to background agents.** On by default. Agents Paseo hides from the UI get memory too.
 - **Refresh open agents when memory changes.** Off by default. See the limits below.
+- **Limit to some projects.** Optional. A `rollout.json` file in the plugin's data folder can limit memory to listed projects or folders, which is useful for trying the plugin out first. Without it, every project gets memory. The plugin reads it at start, so reload the plugin after changing it. The README shows the format.
 
 **Data**
 
-- One folder per project in `plugin-data/project-memory/` inside the Paseo home on the daemon machine (`~/.paseo` unless `PASEO_HOME` is set): `decisions.md` and one Markdown file per memory. All workspaces and worktrees of a project share the same folder. Nothing goes into your repo, and you can edit the files by hand.
+- One folder per project in `plugin-data/project-memory/` inside the Paseo home on the daemon machine (`~/.paseo` unless `PASEO_HOME` is set): `decisions.md` and one Markdown file per memory. All workspaces and worktrees of a project share the same folder. The plugin never writes to your repo itself, and you can edit the files by hand.
 - Memory is sent to the agent's provider as part of its system prompt and in tool results.
 
 **Limits**

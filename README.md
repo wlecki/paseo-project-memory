@@ -28,7 +28,7 @@ One folder per project on the daemon machine, in `plugin-data/project-memory/` i
   changes.json          the last 50 changes, for Undo
 ```
 
-Nothing is written to your repository. The files are plain Markdown, so you can edit them by hand. The Project memory panel has an "Open folder" button (not on Windows).
+The plugin never writes to your repository itself. If a project has no `AGENTS.md`, agents are told to create one (plus a `CLAUDE.md` that imports it for Claude Code), and that shows up like any other file change. The memory files are plain Markdown, so you can edit them by hand. The Project memory panel has an "Open folder" button (not on Windows).
 
 ## Settings
 

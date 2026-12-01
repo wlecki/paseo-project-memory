@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.2
+
+- The listing page now says that agents create `AGENTS.md` (and a `CLAUDE.md` that imports it) when a project has none, and documents the optional `rollout.json`.
+
 ## 1.2.1
 
 - Clearer public texts: README, listing page, design doc and the settings screen. Fixed two wrong statements: hidden top-level agents can save (only subagents are read-only), and the block's usage text has four lines.
