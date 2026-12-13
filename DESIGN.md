@@ -220,10 +220,11 @@ are not compared.
 - The hook adds the three tools and appends the block to the system prompt. The read and remove
   tools are built once. The save tool is the one for the save policy the hook read, so its
   description matches the setting.
-- For Claude agents it also sets `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` in the launch environment,
-  so Claude Code's own auto-memory stays off and the project keeps one memory that every provider
-  sees. The `turnOffClaudeMemory` setting (on by default, and on when the stored settings predate
-  it) controls this.
+- Native memory switches default to off. With `turnOffClaudeMemory`, Claude Code gets
+  `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`. With `turnOffCodexMemory`, a launch wrapper adds
+  `--disable memories -c memories.generate_memories=false -c memories.use_memories=false`
+  to the Codex app server. The first flag stops native memory processing. The generation
+  setting also marks new threads as ineligible for later processing.
 - Timeouts: 4 s for lookups, 10 s for the whole hook, 2 s for the settings read (after that the
   settings fall back to their defaults). On a timeout or error the agent opens without memory. A
   folder too large to load still gets the tools, plus one line saying why the memory is empty.

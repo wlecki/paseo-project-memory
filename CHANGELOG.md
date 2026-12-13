@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.0
+
+- Requires Paseo 0.17.5 or newer for launch wrappers.
+- Group settings by save policy, agent sessions and provider memory.
+- Disable native memory separately for Claude Code and Codex. Both switches default to off. If you relied on the previous Claude Code default without saving a choice, turn on Claude Code under Disable provider-native memory.
+
 ## 1.2.2
 
 - The listing page now says that agents create `AGENTS.md` (and a `CLAUDE.md` that imports it) when a project has none, and documents the optional `rollout.json`.

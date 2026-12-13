@@ -6,7 +6,7 @@ A [Paseo](https://paseo.sh) plugin that gives every coding agent in a project th
 
 ## Requirements
 
-- Paseo 0.17.4 or newer, with plugins enabled (Settings → Plugins).
+- Paseo 0.17.5 or newer, with plugins enabled (Settings → Plugins).
 - Codex 0.121 or newer for Codex agents (see [Tested with](#tested-with)).
 
 ## Install
@@ -35,17 +35,20 @@ The plugin never writes to your repository itself. If a project has no `AGENTS.m
 Settings → Project memory:
 
 - **Save policy.** `Careful` (default): agents save decisions you settle, facts they verified, the state of work they stop halfway, and gotchas they actually hit. `Liberal`: agents save anything they think is useful for future agents.
-- **Turn off Claude Code's own memory.** On by default. See below.
-- **Give memory to background agents.** On by default. Paseo hides some agents from the UI, for example subagents started by another agent. Many of them do real work, so they get project memory too (subagents among them can only read it). Turn it off to keep short helper tasks lean.
-- **Refresh open agents when memory changes.** Off by default. When it's on, idle agents are reopened after a change, so they get the new memory right away. A reopen reloads the chat from the provider's history, which removes plugin rows (including the Undo rows), and it can stop background work the provider doesn't report to Paseo, like Claude Code subagents. With it off, agents get changes at their next session start.
+- **Disable provider-native memory.** Choose Claude Code, Codex or both. Both switches default to off. Saved Claude Code choices still apply.
+- **Share project memory with background agents.** On by default. Paseo hides some agents from the UI, for example subagents started by another agent. Many of them do real work, so they get project memory too (subagents among them can only read it). Turn it off to keep short helper tasks lean.
+- **Refresh idle agents when memory changes.** Off by default. When it's on, idle agents are reopened after a change, so they get the new memory right away. A reopen reloads the chat from the provider's history, which removes plugin rows (including the Undo rows), and it can stop background work the provider doesn't report to Paseo, like Claude Code subagents. With it off, agents get changes at their next session start.
 
-## Claude Code's own memory
+## Disable provider-native memory
 
-Claude Code has its own auto-memory, separate from this plugin. With both on, a Claude agent may save "remember this" to Claude Code's memory instead of the project memory. That copy is Claude-only, so Codex and Pi agents never see it.
+In Settings → Project memory, select the providers whose agents should use only project memory. Changes apply the next time Paseo opens a session with project memory. They leave existing memories, global settings and sessions outside Paseo alone.
 
-To keep one memory per project, the plugin starts Claude agents that get project memory with `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`. This only affects Claude agents started by Paseo in projects where project memory is on. Claude Code you run yourself in a terminal keeps its own memory.
+- **Claude Code** gets `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`.
+- **Codex** starts with `--disable memories` and turns off both `memories.generate_memories` and `memories.use_memories` for that process. This also keeps new threads out of later memory generation jobs.
 
-To let Claude agents keep Claude Code's memory as well, switch off "Turn off Claude Code's own memory" in Settings → Project memory. It applies at each agent's next session start.
+For a clean start, create a new Codex thread. Resuming a thread stops new memory lookups, but its history can still contain previously loaded memories. A later Codex process with memory enabled can still process older threads that were eligible before you changed the setting.
+
+The Codex switch requires a Paseo host with launch wrappers and `/bin/sh`. Paseo allows one wrapper per launch. If another plugin sets a different wrapper, Paseo refuses to open the session. Tested with Paseo 0.21.1 and Codex CLI 0.177.3.
 
 ## Tested with
 

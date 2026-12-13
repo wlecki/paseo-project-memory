@@ -1,4 +1,4 @@
-import type { PluginServerContext } from "@getpaseo/plugin/server";
+import type { PluginLaunchWrap, PluginServerContext } from "@getpaseo/plugin/server";
 import { WORKSPACE_ID_PATTERN } from "../shared/memory";
 import { resolveProject } from "./project";
 import { buildInjection } from "./prompt";
@@ -12,6 +12,21 @@ import { readHookSettings, type MemorySettingsHandle } from "./settings";
 const LOOKUP_TIMEOUT_MS = 4_000;
 /** Claude Code reads this and leaves its own auto-memory off. */
 export const CLAUDE_MEMORY_ENV = "CLAUDE_CODE_DISABLE_AUTO_MEMORY";
+
+// The feature flag stops memory jobs and retrieval. Codex 0.177.3 also needs
+// generate_memories=false to exclude new threads from later memory jobs.
+// Paseo wraps stdio MCP servers too, so pass other commands through unchanged.
+const CODEX_MEMORY_WRAP: PluginLaunchWrap = [
+  "/bin/sh",
+  "-c",
+  `for arg do
+    if [ "$arg" = app-server ]; then
+      exec "$@" --disable memories -c memories.generate_memories=false -c memories.use_memories=false
+    fi
+  done
+  exec "$@"`,
+  "project-memory",
+];
 
 /** Whole-hook budget; past it the agent opens without memory. */
 const HOOK_TIMEOUT_MS = 10_000;
@@ -45,15 +60,15 @@ export function registerSessionHook(server: PluginServerContext, settings: Memor
           }),
           readHookSettings(settings),
         ]);
-        const { turnOffClaudeMemory, savePolicy } = hookSettings;
+        const { savePolicy } = hookSettings;
         if (request.background && !hookSettings.backgroundAgents) return undefined;
         // The save tool's description carries the policy, so it's picked per session open.
         const tools = [readTool, saveToolFor(savePolicy), removeMemoryTool];
         if (doc instanceof MemoryRefusal) {
-          return { project, hash: null, turnOffClaudeMemory, tools, block: `Project memory couldn't load: ${doc.message}` };
+          return { project, hash: null, hookSettings, tools, block: `Project memory couldn't load: ${doc.message}` };
         }
         const block = buildInjection(doc, savePolicy, new Date());
-        return { project, hash: contentHash(doc), turnOffClaudeMemory, tools, block };
+        return { project, hash: contentHash(doc), hookSettings, tools, block };
       })();
       const result = await Promise.race([additions, timeout(HOOK_TIMEOUT_MS)]);
       if (result === undefined) {
@@ -64,12 +79,13 @@ export function registerSessionHook(server: PluginServerContext, settings: Memor
       // Hidden agents aren't tracked for idle refresh, so a refresh never reopens an agent you can't see.
       if (result.hash === null || request.background) forgetAgent(request.agentId);
       else recordInjection(paseo, request.agentId, workspaceId, result.project, request.provider, result.hash);
-      // One memory per project: Claude agents that get this one don't also keep Claude Code's own.
-      const isClaude = request.provider.split("/")[0] === "claude";
-      const env = isClaude && result.turnOffClaudeMemory ? { ...request.env, [CLAUDE_MEMORY_ENV]: "1" } : request.env;
+      const provider = request.provider.split("/")[0];
+      const disableClaude = provider === "claude" && result.hookSettings.turnOffClaudeMemory;
+      const disableCodex = provider === "codex" && result.hookSettings.turnOffCodexMemory;
       return {
         ...request,
-        env,
+        env: disableClaude ? { ...request.env, [CLAUDE_MEMORY_ENV]: "1" } : request.env,
+        ...(disableCodex ? { wrap: CODEX_MEMORY_WRAP } : {}),
         tools: [...request.tools, ...result.tools],
         appendSystemPrompt: [...(request.appendSystemPrompt ?? []), injection],
       };

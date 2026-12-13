@@ -6,7 +6,7 @@ When an agent's session opens, the plugin adds the project's memory to its syste
 
 **Setup**
 
-- Paseo 0.17.4 or newer, with plugins enabled.
+- Paseo 0.17.5 or newer, with plugins enabled.
 - Codex agents need Codex 0.121 or newer.
 
 **What it holds**
@@ -36,9 +36,9 @@ The Project memory panel shows memories by type and the decisions, with edit and
 **Settings**
 
 - **Save policy.** Careful (default): agents save only the things listed above. Liberal: agents save anything they find useful.
-- **Turn off Claude Code's own memory.** On by default. Claude agents that get project memory have Claude Code's auto-memory turned off, so the project keeps one memory that every provider sees. Claude Code run outside Paseo isn't affected.
-- **Give memory to background agents.** On by default. Agents Paseo hides from the UI get memory too.
-- **Refresh open agents when memory changes.** Off by default. See the limits below.
+- **Disable provider-native memory.** Choose Claude Code, Codex or both. Both switches default to off. Saved Claude Code choices still apply. The Codex switch requires `/bin/sh` on the host. Paseo can’t open the session if another plugin selects a different launch wrapper. Existing chat history can still contain previously loaded memories.
+- **Share project memory with background agents.** On by default. Agents Paseo hides from the UI get memory too.
+- **Refresh idle agents when memory changes.** Off by default. See the limits below.
 - **Limit to some projects.** Optional. A `rollout.json` file in the plugin's data folder can limit memory to listed projects or folders, which is useful for trying the plugin out first. Without it, every project gets memory. The plugin reads it at start, so reload the plugin after changing it. The README shows the format.
 
 **Data**

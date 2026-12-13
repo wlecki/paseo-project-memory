@@ -9,10 +9,16 @@ const READ_TIMEOUT_MS = 2_000;
 export interface HookSettings {
   savePolicy: SavePolicy;
   turnOffClaudeMemory: boolean;
+  turnOffCodexMemory: boolean;
   backgroundAgents: boolean;
 }
 
-const HOOK_DEFAULTS: HookSettings = { savePolicy: "careful", turnOffClaudeMemory: true, backgroundAgents: true };
+const HOOK_DEFAULTS: HookSettings = {
+  savePolicy: "careful",
+  turnOffClaudeMemory: false,
+  turnOffCodexMemory: false,
+  backgroundAgents: true,
+};
 
 /** What the session hook needs, or the defaults when the settings can't be read in time. */
 export async function readHookSettings(settings: MemorySettingsHandle): Promise<HookSettings> {
@@ -24,10 +30,10 @@ export async function readHookSettings(settings: MemorySettingsHandle): Promise<
     const state = await Promise.race([settings.read(), timeout]);
     if (state === null) console.error("[project-memory] settings read timed out, using the defaults");
     if (state?.status !== "ready") return HOOK_DEFAULTS;
-    // Settings saved before this option existed have no value for it; treat that as on.
     return {
       savePolicy: state.values.savePolicy,
-      turnOffClaudeMemory: state.values.turnOffClaudeMemory !== false,
+      turnOffClaudeMemory: state.values.turnOffClaudeMemory === true,
+      turnOffCodexMemory: state.values.turnOffCodexMemory === true,
       backgroundAgents: state.values.backgroundAgents !== false,
     };
   } catch (error) {
