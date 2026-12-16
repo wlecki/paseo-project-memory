@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.0
+
+- Saves and edits that seem to contain a password, token or private key are refused, for agents and in the panel. The message says what kind of secret it found, but never repeats it. The check knows common formats only, so it can miss some, and it doesn't check files you edit by hand.
+- A memory's description can be up to 200 characters (it was 160).
+- The save tool now tells agents the real length limit of each field, so fewer saves are refused for being too long.
+
 ## 1.3.0
 
 - Requires Paseo 0.17.5 or newer for launch wrappers.

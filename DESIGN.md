@@ -23,7 +23,7 @@ and simple enough to edit by hand.
   - Ids are `d<n>` and never reused. The next number is kept in `decisions.md` and in
     `changes.json`, so a hand edit can't make ids repeat.
 - **Memories:** a small topic note.
-  - Title: up to 80 characters. Description: one line, up to 160 characters, that states the fact
+  - Title: up to 80 characters. Description: one line, up to 200 characters, that states the fact
     itself. Body: up to 2048 characters, optional.
   - `updated`, `created` and `by`.
   - Types: `context` (facts about the project and its setting), `status` (work in progress or
@@ -106,12 +106,13 @@ order:
 
 ## Save policy
 
-Setting `savePolicy`, default `careful`. Text only: the plugin can't check it in code. The block
-has one short line for it. The full text below goes at the end of a plain `project_memory_read`
-(no arguments), for agents that don't get the block. The `project_memory_save` description starts
-with the policy paragraph, then a shorter version of the rest (the title and description advice
-is on those fields). It stays under 1,900 characters for both policies. The hook builds the save
-tool with the policy it read at session open, so the description matches the setting.
+Setting `savePolicy`, default `careful`. Text only: the plugin can't check it in code, except for
+common secrets (see "Secret check"). The block has one short line for it. The full text below goes
+at the end of a plain `project_memory_read` (no arguments), for agents that don't get the block.
+The `project_memory_save` description starts with the policy paragraph, then a shorter version of
+the rest (the title and description advice is on those fields). It stays under 1,900 characters for
+both policies. The hook builds the save tool with the policy it read at session open, so the
+description matches the setting.
 
 - `careful`:
   - **Decisions:** only what the user settles.
@@ -174,7 +175,7 @@ A memory save adds a hint line to its result when:
   description.
 - an update changed the body but not the description ("Is the description still accurate?"). Not
   for status memories, whose body changes more often than their one-line state.
-- the body is short enough that description plus body fit in 160 characters (move it into the
+- the body is short enough that description plus body fit in 200 characters (move it into the
   description and drop the body). Checked only when the call sets the body.
 - the body links to ids that don't exist. Checked only when the call sets the body.
 
@@ -194,6 +195,25 @@ is stored. Only a memory id or a decision id inside the brackets counts, so thin
 - Saves warn about targets that don't exist (see "Save hints").
 - `project_memory_remove` names the entries that still link to the removed id.
 - Links don't go into the block.
+
+## Secret check
+
+Every save and edit, from agents and from the panel, runs each text field through
+`server/secrets.ts` before anything is written. It refuses text with:
+
+- a known token shape: private keys, JSON web tokens, and keys or tokens from AWS, GitHub, GitLab,
+  npm, Slack, Google, Stripe and APIs that use `sk-`
+- a login in a URL (`scheme://user:password@host`)
+- a value after a name like `password`, `token` or `api_key`
+
+For the last two, the value must be at least 8 characters with a letter and a digit. Variable
+names, placeholders, paths and links pass, so a note can say where a secret is kept. Text like
+`token: base64url-encoded` is refused too, so reword it.
+
+The refusal names the kind of secret and never repeats it. There's no way to skip the check: reword
+the note, or edit the file by hand. Files edited by hand and entries saved before aren't checked.
+It only knows common shapes, so it can miss a secret. It doesn't look for other private details,
+like names or email addresses.
 
 ## Duplicate check
 

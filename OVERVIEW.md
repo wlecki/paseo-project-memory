@@ -21,6 +21,7 @@ When an agent's session opens, the plugin adds the project's memory to its syste
 - Notes and decisions can link each other with `[[id]]`. Reading an entry also lists what it links to and what links to it.
 - Agents save decisions you settle (unless the project keeps its own decision records, then they write them there), facts they verified, the state of work they stop halfway, and gotchas they actually hit.
 - Similar entries are caught before saving, so agents update a note instead of adding a second one.
+- Saves and edits that seem to contain a password, token or private key are refused. The check knows common formats only, so it can miss some.
 - After a save, agents get short hints, for example when a description names a topic instead of stating the fact, or a link points to nothing. Hints never block a save.
 - Subagents can read the memory but can't change it.
 

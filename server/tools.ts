@@ -1,10 +1,15 @@
 import { defineAgentTool, type AgentToolContext } from "@getpaseo/plugin/server";
 import { z } from "zod";
 import {
+  DECISION_DETAILS_MAX,
+  DECISION_TITLE_MAX,
+  DECISION_WHY_MAX,
   INJECT_BUDGET_BYTES,
+  MEMORY_BODY_MAX,
   MEMORY_DESCRIPTION_MAX,
   MEMORY_ID_MAX,
   MEMORY_ID_PATTERN,
+  MEMORY_TITLE_MAX,
   TIMELINE_KIND,
   TIMELINE_VERSION,
   decisionId,
@@ -252,36 +257,45 @@ function makeSaveTool(policy: SavePolicy) {
       "The user sees each save in the chat and can undo it. Only top-level agents can save; subagents " +
         "can only read.",
     ].join(" "),
+    // The length limits are in the text, not in `.max()`: the store checks them after cleaning the
+    // text, and its refusal says how long the text was.
     input: z.object({
       kind: z.enum(["memory", "decision", "rule"]),
       title: z
         .string()
-        .max(1000)
-        .optional()
-        .describe("Memory: a short name of 2 to 5 words, it becomes the id. Decision: the decision in one line"),
-      description: z
-        .string()
-        .max(1000)
         .optional()
         .describe(
-          "One line that states the fact itself, not what the note is about. Write 'Worktrees are in " +
-            "sibling <repo>-worktrees folders', not 'Where worktrees live'.",
+          `Memory: a short name of 2 to 5 words (at most ${MEMORY_TITLE_MAX} characters), it becomes the id. ` +
+            `Decision: the decision in one line, at most ${DECISION_TITLE_MAX} characters`,
+        ),
+      description: z
+        .string()
+        .optional()
+        .describe(
+          `One line, at most ${MEMORY_DESCRIPTION_MAX} characters, that states the fact itself, not what the note is ` +
+            "about. Write 'Worktrees are in sibling <repo>-worktrees folders', not 'Where worktrees live'.",
         ),
       type: memoryType.optional().describe("Memory: context, status or gotcha"),
       body: z
         .string()
-        .max(20_000)
         .optional()
-        .describe("Only what doesn't fit in the description. Leave it out for a one-line fact."),
+        .describe(
+          `At most ${MEMORY_BODY_MAX} characters. Only what doesn't fit in the description. Leave it out for a one-line fact.`,
+        ),
       updates: memoryId
         .optional()
         .describe("Id of the memory or decision to change instead of adding one (omitted fields stay as they are)"),
       why: z
         .string()
-        .max(2000)
         .optional()
-        .describe("Decision: the reason, if there was one. Leave it out instead of restating the title."),
-      details: z.string().max(20_000).optional().describe("Decision: optional longer notes, read on demand"),
+        .describe(
+          `Decision: the reason in one line, at most ${DECISION_WHY_MAX} characters, if there was one. Leave it out ` +
+            "instead of restating the title.",
+        ),
+      details: z
+        .string()
+        .optional()
+        .describe(`Decision: optional longer notes, at most ${DECISION_DETAILS_MAX} characters, read on demand`),
       supersedes: z.array(decisionId).max(20).optional().describe("Decision: ids of decisions this one replaces"),
       date: z
         .string()

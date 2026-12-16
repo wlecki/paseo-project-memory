@@ -1,8 +1,10 @@
 // Save hints, link context and where the save policy text goes.
+import { z } from "zod";
 import { checkDataRoot, root } from "./env";
 const store = await import(root + "/server/store.ts");
 const tools = await import(root + "/server/tools.ts");
 const similar = await import(root + "/server/similar.ts");
+const shared = await import(root + "/shared/memory.ts");
 checkDataRoot(store.DATA_ROOT);
 let pass = 0, fail = 0;
 const ok = (c: boolean, m: string) => { if (c) pass++; else { fail++; console.log("FAIL", m); } };
@@ -20,7 +22,7 @@ const LABEL = "Hint: the description reads like a topic label";
 const KEPT = "Hint: the body changed but the description didn't";
 const SHORT = "Hint: the body is short enough to fit in the description";
 const hints = (text: string) => text.split("\n").filter((line) => line.startsWith("Hint:"));
-const BODY = "Line one of a longer body that explains the setup.\nLine two with more detail about the folders and why they are where they are.";
+const BODY = "Line one of a longer body that explains the setup.\nLine two with more detail about the folders and why they are where they are, so together they never fit in one description line.";
 
 // --- 1. description nudges, never refusals
 {
@@ -132,6 +134,17 @@ const BODY = "Line one of a longer body that explains the setup.\nLine two with 
     ok(text.includes("Check the index first") && text.includes("`updates: <id>`") && text.includes("Keep status memories current") && text.includes("If the project keeps its own decision records") && text.includes("Don't save what's already in AGENTS.md, CLAUDE.md or your global instructions") && text.includes("Never save secrets"), "save tool: update first, status upkeep, decision records, no duplicates, secrets");
   }
   ok(save.input.shape.title.description.includes("2 to 5 words") && save.input.shape.description.description.includes("not what the note is about"), "save tool fields: short title, fact in the description");
+  // Agents only see the field texts, so each one has to name the limit the store enforces.
+  const shape = save.input.shape;
+  const limit = (field: string, max: number) => ok(shape[field].description.includes(`at most ${max} characters`) || shape[field].description.includes(`At most ${max} characters`), `save tool field ${field}: names the ${max} limit`);
+  limit("title", shared.MEMORY_TITLE_MAX);
+  limit("title", shared.DECISION_TITLE_MAX);
+  limit("description", shared.MEMORY_DESCRIPTION_MAX);
+  limit("body", shared.MEMORY_BODY_MAX);
+  limit("why", shared.DECISION_WHY_MAX);
+  limit("details", shared.DECISION_DETAILS_MAX);
+  const json = z.toJSONSchema(save.input).properties as any;
+  ok(["title", "description", "body", "why", "details"].every((field) => json[field].maxLength === undefined), "no schema maxLength that says something else");
   let r = await call(read, {});
   ok(r.text.includes("Save policy (careful)") && r.text.includes("Give memories a short name") && r.text.includes("If the project keeps its own decision records") && r.text.includes("AGENTS.md") && r.text.includes("Never save secrets"), "plain read: full usage text");
   const settings = { read: async () => ({ status: "ready", revision: "1", values: { savePolicy: "liberal", autoRefresh: false } }), subscribe: () => () => {} };

@@ -12,7 +12,7 @@ export const INJECT_BUDGET_BYTES = 12 * 1024;
 /** Every file of a project's memory folder together. */
 export const PROJECT_MAX_BYTES = 64 * 1024;
 export const MEMORY_TITLE_MAX = 80;
-export const MEMORY_DESCRIPTION_MAX = 160;
+export const MEMORY_DESCRIPTION_MAX = 200;
 export const MEMORY_BODY_MAX = 2 * 1024;
 export const DECISION_TITLE_MAX = 200;
 export const DECISION_WHY_MAX = 240;

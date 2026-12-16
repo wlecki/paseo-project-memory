@@ -45,6 +45,7 @@ import {
   today,
   type MemoryDoc,
 } from "./format";
+import { findSecret } from "./secrets";
 import { findSimilar, type Candidate } from "./similar";
 import { contentHash, measureBlock, measureGrowth } from "./prompt";
 
@@ -357,7 +358,17 @@ function newChangeId(): string {
   return `chg_${randomBytes(8).toString("hex")}`;
 }
 
-// Field cleaning
+// Field cleaning. Every save and edit goes through these, from agents and from the panel.
+
+/** The message names the kind of secret, never the text, since it goes to the chat. */
+function refuseSecret(text: string, label: string): void {
+  const found = findSecret(text);
+  if (!found) return;
+  throw new MemoryRefusal(
+    `Nothing was saved: ${label.charAt(0).toLowerCase()}${label.slice(1)} seems to contain ${found}. Memory is sent to ` +
+      "model providers, so leave the value out and say where it's kept instead, like \"the key is in .env\".",
+  );
+}
 
 function cleanLine(value: string, max: number, label: string): string {
   const text = oneLine(value);
@@ -365,6 +376,7 @@ function cleanLine(value: string, max: number, label: string): string {
   if (text.length > max) {
     throw new MemoryRefusal(`${label} is ${text.length} characters; keep it to ${max} at most. Make it one short line.`);
   }
+  refuseSecret(text, label);
   return text;
 }
 
@@ -375,6 +387,7 @@ function cleanOptionalLine(value: string | null | undefined, max: number, label:
   if (text.length > max) {
     throw new MemoryRefusal(`${label} is ${text.length} characters; keep it to ${max} at most. Make it one short line.`);
   }
+  refuseSecret(text, label);
   return text;
 }
 
@@ -386,6 +399,7 @@ function cleanBody(value: string): string {
         "or split it into two memories linked with [[id]].",
     );
   }
+  refuseSecret(body, "The body");
   return body;
 }
 
@@ -396,6 +410,7 @@ function cleanDetails(value: string | null | undefined): string | null {
   if (details.length > DECISION_DETAILS_MAX) {
     throw new MemoryRefusal(`The details are ${details.length} characters; keep them to ${DECISION_DETAILS_MAX} at most.`);
   }
+  refuseSecret(details, "The details text");
   return details;
 }
 
