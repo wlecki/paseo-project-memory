@@ -69,7 +69,8 @@ export async function handleGet(
 ): Promise<RpcOutput<typeof getMemoryRpc>> {
   return userFacing(async () => {
     const project = await resolveProject(paseo, workspaceId);
-    const [doc, split] = await Promise.all([loadDoc(project), findSplit(project, workspaceId)]);
+    const doc = await loadDoc(project);
+    const split = await findSplit(project, workspaceId, doc);
     const now = new Date();
     return {
       project: { key: project.key, name: project.name, folder: projectFolder(project) },

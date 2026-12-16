@@ -98,4 +98,34 @@ mkdirSync(linkFolder);
 assert.deepEqual(await linked.split(), { count: 1, folder: realFolder });
 writeFileSync(path.join(linkFolder, "decisions.md"), "## [d1] Use local fonts\n");
 assert.deepEqual(await linked.split(), { count: 1, folder: linkFolder });
+
+// Only notes that are missing from the current folder count.
+const current = store.projectFolder({ key: remote });
+const copied = panel("copied");
+mkdirSync(folder + "/memories", { recursive: true });
+mkdirSync(current + "/memories", { recursive: true });
+writeFileSync(folder + "/memories/one.md", "# One\n");
+writeFileSync(folder + "/memories/two.md", "# Two\n");
+writeFileSync(folder + "/decisions.md", "## [d1] Keep the lockfile\n- date: 2026-01-01\n");
+const oldFiles = files();
+// Everything copied, and the current folder has newer versions and more decisions.
+writeFileSync(current + "/memories/one.md", "# One, newer\n");
+writeFileSync(current + "/memories/two.md", "# Two\n");
+writeFileSync(current + "/decisions.md", [
+  "## [d1] Keep the lockfile", "- date: 2026-02-01", "- superseded by: d2", "",
+  "## [d2] Pin the lockfile version", "- date: 2026-02-02", "- supersedes: d1", "",
+].join("\n"));
+assert.equal(await copied.split(), null);
+await assert.rejects(copied.open());
+// One of two memories is missing.
+rmSync(current + "/memories/two.md");
+assert.deepEqual(await copied.split(), { count: 1, folder });
+// Same decision id, another title and date: not the same decision.
+writeFileSync(current + "/decisions.md", "## [d1] Use local fonts\n- date: 2026-03-01\n");
+writeFileSync(current + "/memories/two.md", "# Two\n");
+assert.deepEqual(await copied.split(), { count: 1, folder });
+// Same title under another id: the same decision.
+writeFileSync(current + "/decisions.md", "## [d4] Keep the lockfile\n- date: 2026-03-01\n");
+assert.equal(await copied.split(), null);
+assert.deepEqual(files(), oldFiles);
 console.log("Split memory checks passed.");

@@ -38,7 +38,7 @@ One folder per project on the daemon machine, in `plugin-data/project-memory/` i
 
 The plugin never writes to your repository itself. If a project has no `AGENTS.md`, agents are told to create one (plus a `CLAUDE.md` that imports it for Claude Code), and that shows up like any other file change. The memory files are plain Markdown, so you can edit them by hand. The Project memory panel has an "Open folder" button (not on Windows).
 
-Adding a Git remote can change the project's memory folder. If the panel finds notes in the old folder, it shows the path and leaves the files there.
+Adding a Git remote can change the project's memory folder. If the panel finds notes in the old folder that are missing from the current one, it shows the path and leaves the files there.
 
 ## Settings
 

@@ -32,7 +32,7 @@ When an agent's session opens, the plugin adds the project's memory to its syste
 
 **Panel**
 
-In **Entries**, you can edit or delete notes and decisions, undo recent changes and check the budget. The panel warns you if it couldn't save an undo record. If you added a Git remote, it also points out any notes it finds in the old folder without moving them.
+In **Entries**, you can edit or delete notes and decisions, undo recent changes and check the budget. The panel warns you if it couldn't save an undo record. If you added a Git remote, it also points out notes that are missing from the current folder but still in the old one, without moving them.
 
 Open **What agents see** in the Project memory panel to see the exact text a new session gets, why each entry is there, its size and what didn't fit. For agents that only get the tools, you can preview the result of calling `project_memory_read` without arguments.
 

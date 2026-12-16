@@ -155,6 +155,9 @@ function OpenSessions({ styles, own, sessions }: Omit<Shared, "theme"> & { sessi
         </View>
       ))}
       <Text style={own.text}>Background agents aren't listed.</Text>
+      {sessions?.some((session) => session.state === "unknown") ? (
+        <Text style={own.text}>After a plugin restart, the version is unknown until the session is reopened.</Text>
+      ) : null}
     </>
   );
 }

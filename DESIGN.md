@@ -285,8 +285,13 @@ The Paseo home is `$PASEO_HOME`, or `~/.paseo`. `<slug>` is a readable part of t
 For a `remote:` key, `handleGet` calls `findSplit` in `server/split.ts`. It builds the old
 `host:<server id>:<root path>` key using a server id from a host key or the Paseo home's
 `server-id` file. It tries the stored root path first, then the real path if `realpath` returns
-a different path. It returns the folder path and total number of memories and decisions from
-the first folder with entries. It never moves files. A failed check leaves the panel usable.
+a different path. It counts only old entries that are missing from the current folder, using the
+doc `handleGet` already loaded (`handleOpenFolder` loads it itself). A memory is present when the
+current folder has the same id. A decision is present when the current folder has one with the same
+title, or with the same id and date, since both folders number decisions from d1. Superseded
+decisions count as present. It returns the path and count for the first folder with something
+missing, so a fully copied folder gives no notice and the second path is still checked. It never
+moves files. A failed check leaves the panel usable.
 
 ### decisions.md
 
@@ -378,7 +383,9 @@ panel edit can resend an older chat row from the log. Undo can reappear in place
 The Project memory workspace panel (`client/memory-panel.tsx`) has two tabs. **What agents see**
 shows the prompt, entry sizes and reasons, omissions, the plain read result and open sessions.
 If rollout excludes the project key or workspace directory, the preview shows a notice instead.
-If listing sessions fails, the rest of the preview still works. The panel fetches the preview
+If listing sessions fails, the rest of the preview still works. When any listed session has the
+state `unknown`, a line under the list says the version is unknown after a plugin restart until the
+session is reopened. The panel fetches the preview
 every 30 seconds while its tab is open. While the older notes notice is visible, the panel
 checks for those notes again every 15 seconds.
 
@@ -387,7 +394,7 @@ The header and **Entries** tab include:
 1. Header: project name, an "Always loaded x / 12 KB" meter, refresh, and Open folder. Open folder
    runs `open` or `xdg-open` on the daemon machine and doesn't work on Windows, so the path is
    shown too.
-2. Notices for projects outside the rollout and older notes in another folder.
+2. Notices for projects outside the rollout and older notes missing from the current folder.
 3. Review, only when needed: status memories that aren't fresh, labelled with their age, and
    context and gotcha memories older than 90 days, each with **Still true** and **Delete**. Also a
    warning when the block is over 90% of the budget.
