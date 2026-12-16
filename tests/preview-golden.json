@@ -1,0 +1,21 @@
+{
+  "block": {
+    "empty": {"careful":[804,"e0968363b46dca6f7757c40f5e75fdbe3e8f791541baaf8fb220b42dcd47029f"],"liberal":[743,"772b8c52b5865f1b3b1c93884251a56af5415cffb359b408499c52caecfb5d12"]},
+    "small": {"careful":[1075,"86020a42b22cb4a294a959eed496a6ce0ec5956f7160a28a15018af1d248bb78"],"liberal":[1014,"6d0f6be1a6bd234d2becc6ab0ce4c3356d3d0a0d9c3aa05ce6cf3e0535410e81"]},
+    "statusFull": {"careful":[1399,"c8daa02216c2d1ef4ec8c71535d73da088d2be47f6b3efdafaa2f30ca7d14b15"],"liberal":[1338,"b8abed1b489555ac1d9ec8004425afdd4ace78ef7ddae33c783f709dfab7f889"]},
+    "statusCut": {"careful":[2486,"6045fb591c2cf76f02153ecf5de499a883d35f73d58719b4296d8aaf3537ec09"],"liberal":[2425,"903e39d9defe063f61f7eacd6d0c72f28d5032fda2f699e1984733891bd0d1ff"]},
+    "manyDecisions": {"careful":[2276,"f67ac4beebba1f4863b8a8f1b6fd2110100d51d8e8b9fc21507bdd3ec2946c21"],"liberal":[2215,"c88e7ddd9cc6ef5a6a5d7f522b38611652f877fed5220f1c47a0cffcf63dba25"]},
+    "longTail": {"careful":[5008,"1ec79bbb791ceb6322c26705a8d7b1da266ed430b1fe17a48bfdef71ef851185"],"liberal":[4947,"5dd063eae791ee5cf2ef3dac4e0e9bd149e97458851c48864265c97cbf322fdb"]},
+    "whysDropped": {"careful":[12163,"f1cf80e8c55a5759c7e52aad40319dc89b045cbb271df28a2a586f2f5533c709"],"liberal":[12272,"5dc6e71bd81b00682e839aefb0c33cf5afe19ccde93e1f116a716445ae612b91"]},
+    "indexDropped": {"careful":[12257,"8dc1ad58866c81490b983593a1adcbf8b538b2c2e50643f66a503b6239b3fa6e"],"liberal":[12196,"44defda422bb8e55d4ba6a66971b5076eb16b7aa7813277e57c9b6348c476d9c"]},
+    "oldNotes": {"careful":[1093,"405ea503dfae76acc07ea3cdb37bee33a95c05876e942edca33a5542ee725c43"],"liberal":[1032,"14e5dde625adee688519179b1f92e9b1bf3ad88af8a31e208575a09379349dc5"]},
+    "hardCut": {"careful":[12288,"dc2a6dad6d8795c25ea85eca02bca11e9e11a74778c13f754d375196d4bbf849"],"liberal":[12288,"ff9a3f0221695fb46446e48d5617e0d01e3b3dee5fa99213b0ed6e4988ee1615"]},
+    "hugeName": {"careful":[12288,"844e9824e9aec11c31432173debee612325e6c7e8b5d9bfc98c3a3ffbe114f50"],"liberal":[12288,"844e9824e9aec11c31432173debee612325e6c7e8b5d9bfc98c3a3ffbe114f50"]}
+  },
+  "read": {
+    "empty": {"careful":[1824,"b80f1c943e8026fafc02dd337dda2d264691d0aec3fcdcf3de73fa725f97ccb2"],"liberal":[1596,"6be2bf4e0ed2c64c19213a46560d89e7d4463f273456e1b61e6c42a831a57dc1"]},
+    "small": {"careful":[2075,"05024b190ba229dd54b82e9f59ed47bb05c092eb4e8657d27a5987864874557b"],"liberal":[1847,"e757380f795d0bd84f5e9644a58b9e5365996d54b4537cd43849543fe8286c6e"]},
+    "manyDecisions": {"careful":[3965,"bd6e5b1991aef2b7a0db7ed470b89a0f89753a6fb2db76de30ec81a8a573a408"],"liberal":[3737,"28c630981e9993de3825c319630034d8215010a51fb22e20eb358e582bd5e85f"]},
+    "oldNotes": {"careful":[2090,"e6b648cd7843709cc3b44654880d5ed986df253ca338444f186612e5150684b2"],"liberal":[1862,"e86aec74f949bb59e604a81a9fcc5d79d10c0a73d14743ac6acbf858dfcbf04d"]}
+  }
+}

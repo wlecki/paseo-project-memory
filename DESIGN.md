@@ -5,8 +5,8 @@ another file. If this document and the code disagree, the code is right: fix the
 
 ## Goal
 
-Give every agent in a Paseo project a small shared memory: a main summary that is always in the
-prompt, plus small topic notes read on demand. Keep it small enough to load on every session open
+Give every agent in a Paseo project a small shared memory: a summary for agents that accept added
+system instructions, plus small topic notes read on demand. Keep it small enough to load on every session open
 and simple enough to edit by hand.
 
 ## What goes where
@@ -56,8 +56,16 @@ Saving a memory with only `updates: <id>` (or **Still true** in the panel, for a
 
 ## Always-loaded block
 
-`buildInjection` in `server/prompt.ts` builds the block that is appended to the system prompt of
-every interactive agent in the project. In order:
+The session hook and the preview handler in `server/handlers.ts` both call `loadForSession` and
+`sessionBlock` from `server/hook.ts`. If the store refuses to load the folder, both use the same
+one-line explanation. Other load errors make the hook skip memory and the preview show the error.
+
+`buildBlock` in `server/prompt.ts` returns the final text, each entry's reason and UTF-8 byte count,
+the bytes of fixed text and the entries left out for space. Each line counts the newline before it.
+If the final cut splits an id, the entry counts as left out and its fragment counts as fixed text.
+`buildInjection` returns just the text.
+
+The block has these parts in order:
 
 1. A heading with the project name and one line telling agents that entries marked
    "(+ details)" have more to read, and to read them before they work on their topic.
@@ -84,9 +92,10 @@ every interactive agent in the project. In order:
 
 ### Budget
 
-The block may be at most 12 KB (UTF-8). The panel and save results show its size with the
+The block may be at most 12 KB (UTF-8). The panel meter and save results show its size with the
 title-only lines for older decisions, since agents load them too. The size is the larger of the
-two policies, so it doesn't depend on the setting.
+two policies, so it doesn't depend on the setting. The preview counts the actual text after
+trimming, with the selected policy, so it can be smaller.
 
 A save or edit is refused with "Memory is full: merge, shorten or remove something" when the block
 would be over 12 KB and bigger than before, both as shown and without the title-only lines and
@@ -139,6 +148,9 @@ The save tool description adds that progress and open work go in a status memory
 decision's details.
 
 ## Tools
+
+The read tool and preview use `readText` in `server/read.ts`. The preview passes an empty filter
+to show what agents that only get tools can read with a plain call.
 
 Three agent tools, in `server/tools.ts`:
 
@@ -268,6 +280,14 @@ read tool returns the usage text too.
 The Paseo home is `$PASEO_HOME`, or `~/.paseo`. `<slug>` is a readable part of the project key
 (up to 80 characters) plus the first 10 hex characters of its SHA-256.
 
+### Older notes after adding a Git remote
+
+For a `remote:` key, `handleGet` calls `findSplit` in `server/split.ts`. It builds the old
+`host:<server id>:<root path>` key using a server id from a host key or the Paseo home's
+`server-id` file. It tries the stored root path first, then the real path if `realpath` returns
+a different path. It returns the folder path and total number of memories and decisions from
+the first folder with entries. It never moves files. A failed check leaves the panel usable.
+
 ### decisions.md
 
 ```markdown
@@ -339,7 +359,13 @@ chat row it added. An unreadable file is moved to `changes.json.bad` and a new l
 
 ## Chat rows and undo
 
-Every save, update or remove by an agent adds a row to that agent's chat, with Undo and Edit.
+An agent's save, update or removal adds a row to its chat. The store writes the Markdown first,
+then `changes.json`. If the log write fails, `undoSaved: false` tells the tools and panel to report
+that the change went through without an undo record. The chat row shows that Undo isn't available.
+This also covers edits folded into a row. If Undo itself succeeded but the log write failed,
+Recent changes may still show the original change as active. After a failed log write, a later
+panel edit can resend an older chat row from the log. Undo can reappear in place of "Undone" or
+"Undo isn't available". Undo then refuses the change because the text has changed.
 
 - **Undo** puts back the before snapshots. It's refused when an entry changed since, when the
   change is no longer in the log, or when the change is itself an undo.
@@ -349,12 +375,19 @@ Every save, update or remove by an agent adds a row to that agent's chat, with U
 
 ## Panel
 
-The Project memory workspace panel (`client/memory-panel.tsx`):
+The Project memory workspace panel (`client/memory-panel.tsx`) has two tabs. **What agents see**
+shows the prompt, entry sizes and reasons, omissions, the plain read result and open sessions.
+If rollout excludes the project key or workspace directory, the preview shows a notice instead.
+If listing sessions fails, the rest of the preview still works. The panel fetches the preview
+every 30 seconds while its tab is open. While the older notes notice is visible, the panel
+checks for those notes again every 15 seconds.
+
+The header and **Entries** tab include:
 
 1. Header: project name, an "Always loaded x / 12 KB" meter, refresh, and Open folder. Open folder
    runs `open` or `xdg-open` on the daemon machine and doesn't work on Windows, so the path is
    shown too.
-2. A notice when the rollout file leaves this project out.
+2. Notices for projects outside the rollout and older notes in another folder.
 3. Review, only when needed: status memories that aren't fresh, labelled with their age, and
    context and gotcha memories older than 90 days, each with **Still true** and **Delete**. Also a
    warning when the block is over 90% of the budget.
@@ -367,9 +400,24 @@ The Project memory workspace panel (`client/memory-panel.tsx`):
 Setting `autoRefresh`, off by default (`server/refresh.ts`). Without it, agents get changes at
 their next session start, and the read tool always returns the current memory.
 
-When on, the plugin remembers the content hash each session was opened with. After a plugin write
-(3 s later), a hand edit of a `.md` file in the data folder (15 s later) or a turn end (3 s later),
-it reopens agents whose hash is out of date. Only top-level Claude, Codex and Pi agents are
+The hook records a content hash for visible sessions even when idle refresh is off.
+`openSessions` matches workspaces by project key and skips closed, archived, internal and background
+agents. After a daemon restart, Paseo can still list a chat with its last saved status.
+
+- A working directory outside the rollout gives `unknown`.
+- Providers other than Claude, Codex and Pi get `tools-only`. This is a provider check. The plugin
+  can't tell whether the agent actually read the memory.
+- For Claude, Codex and Pi, matching hashes mean `current`, different hashes mean `outdated`.
+  A missing session record, unavailable current hash or false `hashCertain` gives `unknown`.
+
+A plugin or daemon restart clears the in-memory records. Paseo can run the open hook with reason
+`refresh` without reopening the session. That call keeps `hashCertain` true only if the previous
+hash was certain and matches the new one. Other open reasons set it to true, as does a successful
+reload by the plugin's idle refresh.
+
+With idle refresh on, the plugin checks for changes after a plugin write
+(3 s later), a hand edit of a `.md` file in the data folder (15 s later) or a turn end (3 s later).
+It reopens agents whose hash is out of date. Only top-level Claude, Codex and Pi agents are
 reopened, and only when they are idle, have no pending permission and Paseo reports no background
 work for them (an unknown inventory counts as busy). Each agent is reopened at most once a minute,
 and reopens run one at a time. An agent's own write doesn't make its block stale unless something

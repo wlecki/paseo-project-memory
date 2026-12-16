@@ -17,6 +17,14 @@ paseo plugin install github:wlecki/paseo-project-memory
 
 Add `--ref <tag or commit>` to install a specific version. The plugin id is `project-memory`.
 
+## Check what agents see
+
+Open **What agents see** in the Project memory panel to see the exact text a new session gets, why each entry is there, its size and what didn't fit. For agents that only get the tools, you can preview the result of calling `project_memory_read` without arguments.
+
+The tab lists open sessions across the project and flags older memory. It skips background agents. After a plugin or daemon restart, it can't tell which version a session has until the session reopens.
+
+If a change goes through but the plugin can't save its undo record, you'll see a warning in the panel or chat row. If an agent made the change, it gets a warning too.
+
 ## Where data is stored
 
 One folder per project on the daemon machine, in `plugin-data/project-memory/` inside the Paseo home (`~/.paseo` unless `PASEO_HOME` is set):
@@ -29,6 +37,8 @@ One folder per project on the daemon machine, in `plugin-data/project-memory/` i
 ```
 
 The plugin never writes to your repository itself. If a project has no `AGENTS.md`, agents are told to create one (plus a `CLAUDE.md` that imports it for Claude Code), and that shows up like any other file change. The memory files are plain Markdown, so you can edit them by hand. The Project memory panel has an "Open folder" button (not on Windows).
+
+Adding a Git remote can change the project's memory folder. If the panel finds notes in the old folder, it shows the path and leaves the files there.
 
 ## Settings
 

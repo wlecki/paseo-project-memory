@@ -1,4 +1,4 @@
-import type { ChangeAction, EntryKind, MemoryType } from "../shared/memory";
+import type { BlockReason, ChangeAction, EntryKind, MemoryType, SessionState } from "../shared/memory";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -55,6 +55,45 @@ export function formatKb(bytes: number): string {
   const rounded = Math.round((bytes / 1024) * 10) / 10;
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
 }
+
+/** A size with its unit. Small ones read "<0.1 KB" instead of "0 KB". */
+export function formatSize(bytes: number): string {
+  const kb = formatKb(bytes);
+  return kb === "0" && bytes > 0 ? "<0.1 KB" : `${kb} KB`;
+}
+
+/** An exact size, like "11,912 B". Grouped by hand because toLocaleString differs between clients. */
+export function formatBytes(bytes: number): string {
+  return `${String(bytes).replace(/\B(?=(\d{3})+$)/g, ",")} B`;
+}
+
+/** UTF-8 size, counted by hand because not every client has TextEncoder. */
+export function utf8Bytes(text: string): number {
+  let bytes = 0;
+  for (const char of text) {
+    const code = char.codePointAt(0)!;
+    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+  }
+  return bytes;
+}
+
+/** Why an entry is in the prompt, in the preview. */
+export const BLOCK_REASONS: Record<BlockReason, string> = {
+  "status-full": "recent status, in full",
+  "status-cut": "recent status, cut at 1.5 KB",
+  index: "listed in the index",
+  decision: "newest decision",
+  "decision-why-dropped": "reason left out for space",
+  "decision-title": "older decision, title only",
+};
+
+/** What an open session has, in the preview. */
+export const SESSION_STATES: Record<SessionState, string> = {
+  current: "up to date",
+  outdated: "has an older version",
+  "tools-only": "may only have the tools",
+  unknown: "can't tell which version",
+};
 
 /** Collapse whitespace for one-line fields (title, description, why). */
 export function oneLine(text: string): string {

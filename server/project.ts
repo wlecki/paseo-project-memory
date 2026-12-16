@@ -3,10 +3,14 @@ import type { ProjectRef } from "./store";
 
 const PROJECT_LIST_TTL_MS = 30_000;
 
+/** Paseo answered, and the workspace or its project is gone. Other errors mean the lookup failed. */
+export class ProjectGoneError extends Error {}
+
 interface WorkspaceInfo {
   projectId: string;
   name: string;
   rootPath: string;
+  directory: string;
 }
 
 /** A workspace never moves to another project, so this cache never expires. */
@@ -25,11 +29,12 @@ async function workspaceInfo(paseo: PaseoApi, workspaceId: string, timeoutMs: nu
   const cached = workspaceCache.get(workspaceId);
   if (cached) return cached;
   const workspace = await withTimeout(paseo.workspaces.ref(workspaceId).refresh(), timeoutMs, "workspace lookup");
-  if (!workspace) throw new Error(`Workspace ${workspaceId} not found`);
+  if (!workspace) throw new ProjectGoneError(`Workspace ${workspaceId} not found`);
   const info = {
     projectId: workspace.projectId,
     name: workspace.projectCustomName || workspace.projectDisplayName,
     rootPath: workspace.projectRootPath,
+    directory: workspace.workspaceDirectory ?? workspace.projectRootPath,
   };
   workspaceCache.set(workspaceId, info);
   return info;
@@ -51,7 +56,7 @@ async function projectKey(paseo: PaseoApi, projectId: string, timeoutMs: number)
   }
   const key = projectKeys!.keys.get(projectId);
   if (key) return key;
-  if (projectKeys!.anyKey) throw new Error(`Project ${projectId} has no projectKey in the project list`);
+  if (projectKeys!.anyKey) throw new ProjectGoneError(`Project ${projectId} has no projectKey in the project list`);
   return null;
 }
 
@@ -68,4 +73,17 @@ export async function resolveProject(
   const info = await workspaceInfo(paseo, workspaceId, timeoutMs);
   const key = (await projectKey(paseo, info.projectId, timeoutMs)) ?? `path:${info.rootPath}`;
   return { key, name: info.name };
+}
+
+/** The folder a new agent in this workspace starts in. */
+export async function workspaceDirectory(paseo: PaseoApi, workspaceId: string, timeoutMs = 5_000): Promise<string> {
+  return (await workspaceInfo(paseo, workspaceId, timeoutMs)).directory;
+}
+
+/** Reuse the snapshots that resolveProject just loaded for the panel. */
+export function projectContext(workspaceId: string) {
+  return {
+    rootPath: workspaceCache.get(workspaceId)?.rootPath,
+    keys: projectKeys?.keys.values() ?? [],
+  };
 }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.0 (2026-12-16)
+
+- Open **What agents see** in the Project memory panel to preview the exact text a new session gets, see why each entry is there and how much space it takes, and check what didn't fit. You can also see what the read tool returns and which open sessions have older memory.
+- If a change went through but the plugin couldn't save its undo record, the agent, panel and chat row now say so. Some edits used to look like they failed even though they were saved.
+- If you added a Git remote and the panel finds older notes in the previous folder, it shows you where they are. It leaves the files in place.
+
 ## 1.4.0
 
 - Saves and edits that seem to contain a password, token or private key are refused, for agents and in the panel. The message says what kind of secret it found, but never repeats it. The check knows common formats only, so it can miss some, and it doesn't check files you edit by hand.

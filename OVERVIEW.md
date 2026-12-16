@@ -2,7 +2,7 @@ Project memory gives every agent in a project the same picture: what was decided
 
 **How it works**
 
-When an agent's session opens, the plugin adds the project's memory to its system prompt and gives it three tools: `project_memory_read`, `project_memory_save` and `project_memory_remove`. Each save shows up in that agent's chat with Undo and Edit.
+When an agent's session opens, the plugin adds the project's memory to its system prompt and gives it three tools: `project_memory_read`, `project_memory_save` and `project_memory_remove`. Each save shows up in that agent's chat with Undo and Edit. If the change went through but the plugin couldn't save its undo record, the agent and chat row say so.
 
 **Setup**
 
@@ -32,7 +32,11 @@ When an agent's session opens, the plugin adds the project's memory to its syste
 
 **Panel**
 
-The Project memory panel shows memories by type and the decisions, with edit and delete, recent changes with Undo, and the budget.
+In **Entries**, you can edit or delete notes and decisions, undo recent changes and check the budget. The panel warns you if it couldn't save an undo record. If you added a Git remote, it also points out any notes it finds in the old folder without moving them.
+
+Open **What agents see** in the Project memory panel to see the exact text a new session gets, why each entry is there, its size and what didn't fit. For agents that only get the tools, you can preview the result of calling `project_memory_read` without arguments.
+
+The tab lists open sessions across the project and flags older memory. It skips background agents. After a plugin or daemon restart, it can't tell which version a session has until the session reopens.
 
 **Settings**
 

@@ -119,6 +119,7 @@ export type ProjectInfo = z.infer<typeof projectInfo>;
 
 export const memorySnapshot = z.object({
   project: projectInfo,
+  split: z.object({ count: z.number().int().positive(), folder: z.string() }).nullish(),
   /** Sorted by type (status, context, gotcha), then newest `updated` first. */
   memories: z.array(memoryEntry),
   /** Newest first, superseded ones included. */
@@ -143,6 +144,79 @@ export const memorySnapshot = z.object({
 });
 export type MemorySnapshot = z.infer<typeof memorySnapshot>;
 
+/** Why an entry is in the block. The panel has a label for each. */
+export const blockReason = z.enum([
+  /** Recent status, in full. */
+  "status-full",
+  /** Recent status, cut at FRESH_STATUS_INJECT_MAX. */
+  "status-cut",
+  /** A line in the memory index. */
+  "index",
+  /** One of the newest decisions, with its why if it has one. */
+  "decision",
+  /** One of the newest decisions, with its why left out for space. */
+  "decision-why-dropped",
+  /** An older decision, title only. */
+  "decision-title",
+]);
+export type BlockReason = z.infer<typeof blockReason>;
+
+const leftOutEntry = z.object({
+  kind: entryKind,
+  /** A memory id or a decision id, depending on `kind`. */
+  id: z.string(),
+});
+export type LeftOutEntry = z.infer<typeof leftOutEntry>;
+
+const blockEntry = leftOutEntry.extend({ reason: blockReason, bytes: z.number() });
+export type BlockEntry = z.infer<typeof blockEntry>;
+
+/**
+ * `current`: opened with today's memory, or it made the changes since. `outdated`: opened with
+ * other memory. `tools-only`: the provider may ignore added instructions. `unknown`: the plugin
+ * can't tell what the session was opened with.
+ */
+export const sessionState = z.enum(["current", "outdated", "tools-only", "unknown"]);
+export type SessionState = z.infer<typeof sessionState>;
+
+const openSession = z.object({
+  agentId: z.string(),
+  title: z.string().nullable(),
+  provider: z.string(),
+  state: sessionState,
+});
+export type OpenSession = z.infer<typeof openSession>;
+
+/** What agents in a workspace's project see. */
+export const memoryPreview = z.object({
+  projectName: z.string(),
+  /** True when rollout.json leaves the project out. Agents get nothing, so the rest is empty. */
+  leftOutByRollout: z.boolean(),
+  /**
+   * Why the memory couldn't load, or null. `prompt` then has the one line agents get instead, or
+   * is empty when they get no line either.
+   */
+  loadError: z.string().nullable(),
+  /** The texts a new session gets in its system prompt, one per part. */
+  prompt: z.array(z.string()),
+  /** Entries in the prompt, in order. Their bytes plus `fixedBytes` are the prompt's UTF-8 size. */
+  entries: z.array(blockEntry),
+  fixedBytes: z.number(),
+  /** Entries left out of the prompt for space. */
+  leftOut: z.array(leftOutEntry),
+  /** What the read tool returns without arguments. */
+  toolsText: z.string(),
+  /** Open sessions in the project, without background agents. Null when they couldn't be listed. */
+  sessions: z.array(openSession).nullable(),
+});
+export type MemoryPreview = z.infer<typeof memoryPreview>;
+
+export const previewRpc = defineRpc({
+  name: "memory.preview",
+  input: z.object({ workspaceId }),
+  output: memoryPreview,
+});
+
 export const getMemoryRpc = defineRpc({
   name: "memory.get",
   input: z.object({ workspaceId }),
@@ -161,7 +235,7 @@ export const updateMemoryRpc = defineRpc({
     /** Set when the edit comes from a chat row, so the server refreshes that row too. */
     fromChangeId: changeId.optional(),
   }),
-  output: z.object({ entry: memoryEntry }),
+  output: z.object({ entry: memoryEntry, undoSaved: z.boolean().optional() }),
 });
 
 export const updateDecisionRpc = defineRpc({
@@ -174,30 +248,30 @@ export const updateDecisionRpc = defineRpc({
     details: z.string().max(DECISION_DETAILS_MAX).nullable(),
     fromChangeId: changeId.optional(),
   }),
-  output: z.object({ entry: decisionEntry }),
+  output: z.object({ entry: decisionEntry, undoSaved: z.boolean().optional() }),
 });
 
 export const deleteEntryRpc = defineRpc({
   name: "memory.delete",
   input: z.object({ workspaceId, kind: entryKind, id: z.string() }),
-  output: z.object({ deleted: z.boolean() }),
+  output: z.object({ deleted: z.boolean(), undoSaved: z.boolean().optional() }),
 });
 
 export const stillTrueRpc = defineRpc({
   name: "memory.still-true",
   input: z.object({ workspaceId, id: memoryId }),
-  output: z.object({ entry: memoryEntry }),
+  output: z.object({ entry: memoryEntry, undoSaved: z.boolean().optional() }),
 });
 
 export const undoChangeRpc = defineRpc({
   name: "memory.undo",
   input: z.object({ workspaceId, changeId }),
-  output: z.object({ undone: z.boolean(), message: z.string() }),
+  output: z.object({ undone: z.boolean(), message: z.string(), undoSaved: z.boolean().optional() }),
 });
 
 export const openFolderRpc = defineRpc({
   name: "memory.open-folder",
-  input: z.object({ workspaceId }),
+  input: z.object({ workspaceId, old: z.boolean().optional() }),
   output: z.object({ path: z.string() }),
 });
 
@@ -222,6 +296,7 @@ export const timelineRowData = z.object({
   /** Decision ids this change superseded. */
   replaced: z.array(z.string()),
   projectName: z.string(),
+  undoSaved: z.boolean().optional(),
   undone: z.boolean(),
 });
 export type TimelineRowData = z.infer<typeof timelineRowData>;

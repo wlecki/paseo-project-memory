@@ -12,6 +12,7 @@ import {
   type deleteEntryRpc,
   type getMemoryRpc,
   type openFolderRpc,
+  type previewRpc,
   type stillTrueRpc,
   type undoChangeRpc,
   type updateDecisionRpc,
@@ -19,9 +20,14 @@ import {
   type watchMemorySubscription,
 } from "../shared/memory";
 import { isMemoryFileId, sortDecisions, sortMemories } from "./format";
-import { oldNoteIds, staleStatusIds, unconfirmedStatusIds } from "./prompt";
-import { hookEnabledFor } from "./rollout";
-import { resolveProject } from "./project";
+import { loadForSession, sessionBlock } from "./hook";
+import { contentHash, oldNoteIds, staleStatusIds, unconfirmedStatusIds } from "./prompt";
+import { readText } from "./read";
+import { openSessions } from "./refresh";
+import { cwdAllowed, hookEnabledFor } from "./rollout";
+import { resolveProject, workspaceDirectory } from "./project";
+import { findSplit } from "./split";
+import { readSavePolicy, type MemorySettingsHandle } from "./settings";
 import {
   MemoryRefusal,
   amendFromRow,
@@ -63,10 +69,11 @@ export async function handleGet(
 ): Promise<RpcOutput<typeof getMemoryRpc>> {
   return userFacing(async () => {
     const project = await resolveProject(paseo, workspaceId);
-    const doc = await loadDoc(project);
+    const [doc, split] = await Promise.all([loadDoc(project), findSplit(project, workspaceId)]);
     const now = new Date();
     return {
       project: { key: project.key, name: project.name, folder: projectFolder(project) },
+      split,
       memories: sortMemories(doc.memories),
       decisions: sortDecisions(doc.decisions),
       recent: await readRecent(project),
@@ -77,6 +84,45 @@ export async function handleGet(
       hookEnabled: hookEnabledFor(project.key),
     };
   });
+}
+
+/** What agents in this project see. It uses the same functions as the session hook and the read tool. */
+export function makePreviewHandler(settings: MemorySettingsHandle) {
+  return async (
+    { workspaceId }: RpcInput<typeof previewRpc>,
+    { paseo }: HandlerContext,
+  ): Promise<RpcOutput<typeof previewRpc>> => {
+    const project = await resolveProject(paseo, workspaceId);
+    const nothing = { projectName: project.name, loadError: null, prompt: [], entries: [], fixedBytes: 0, leftOut: [], toolsText: "" };
+    if (!hookEnabledFor(project.key) || !cwdAllowed(await workspaceDirectory(paseo, workspaceId))) {
+      return { ...nothing, leftOutByRollout: true, sessions: [] };
+    }
+    const [loaded, policy] = await Promise.all([
+      // The hook skips a session on any error that isn't a refusal, so agents get nothing then.
+      loadForSession(project).catch((error: unknown) => (error instanceof Error ? error : new Error(String(error)))),
+      readSavePolicy(settings),
+    ]);
+    const hash = loaded instanceof Error ? null : contentHash(loaded);
+    const sessions = await openSessions(paseo, project, hash).catch((error: unknown) => {
+      console.error("[project-memory] listing open sessions failed", error);
+      return null;
+    });
+    if (loaded instanceof Error && !(loaded instanceof MemoryRefusal)) {
+      return { ...nothing, leftOutByRollout: false, loadError: loaded.message, sessions };
+    }
+    const now = new Date();
+    const { text, ...sizes } = sessionBlock(loaded, policy, now);
+    const refused = loaded instanceof MemoryRefusal;
+    return {
+      projectName: project.name,
+      leftOutByRollout: false,
+      loadError: refused ? loaded.message : null,
+      prompt: [text],
+      ...sizes,
+      toolsText: refused ? loaded.message : readText(loaded, {}, policy, now),
+      sessions,
+    };
+  };
 }
 
 /** Re-appends every agent chat row about this entry, so they show the new text. */
@@ -97,13 +143,13 @@ export async function handleUpdateMemory(
       const amended = await amendFromRow(project, fromChangeId, { kind: "memory", id, fields });
       if (amended?.memory) {
         if (amended.refresh?.agentId) publishRow({ paseo }, amended.refresh.agentId, amended.refresh.row);
-        return { entry: amended.memory };
+        return { entry: amended.memory, undoSaved: amended.undoSaved };
       }
     }
-    const { memory } = await updateMemory(project, USER, id, fields);
+    const { memory, undoSaved } = await updateMemory(project, USER, id, fields);
     if (!memory) throw new Error(`${id} disappeared while saving.`);
     await refreshRows(paseo, project, "memory", memory);
-    return { entry: memory };
+    return { entry: memory, undoSaved };
   });
 }
 
@@ -118,13 +164,13 @@ export async function handleUpdateDecision(
       const amended = await amendFromRow(project, fromChangeId, { kind: "decision", id, fields });
       if (amended?.decision) {
         if (amended.refresh?.agentId) publishRow({ paseo }, amended.refresh.agentId, amended.refresh.row);
-        return { entry: amended.decision };
+        return { entry: amended.decision, undoSaved: amended.undoSaved };
       }
     }
-    const { decision } = await updateDecision(project, USER, id, fields);
+    const { decision, undoSaved } = await updateDecision(project, USER, id, fields);
     if (!decision) throw new Error(`${id} disappeared while saving.`);
     await refreshRows(paseo, project, "decision", decision);
-    return { entry: decision };
+    return { entry: decision, undoSaved };
   });
 }
 
@@ -136,8 +182,8 @@ export async function handleDelete(
     const valid = kind === "decision" ? DECISION_ID_PATTERN.test(id) : isMemoryFileId(id);
     if (!valid) throw new MemoryRefusal(`"${id}" is not a ${kind} id.`);
     const project = await resolveProject(paseo, workspaceId);
-    await removeEntry(project, USER, kind, id);
-    return { deleted: true };
+    const { undoSaved } = await removeEntry(project, USER, kind, id);
+    return { deleted: true, undoSaved };
   });
 }
 
@@ -147,9 +193,9 @@ export async function handleStillTrue(
 ): Promise<RpcOutput<typeof stillTrueRpc>> {
   return userFacing(async () => {
     const project = await resolveProject(paseo, workspaceId);
-    const { memory } = await markStillTrue(project, USER, id);
+    const { memory, undoSaved } = await markStillTrue(project, USER, id);
     if (!memory) throw new Error(`${id} disappeared while saving.`);
-    return { entry: memory };
+    return { entry: memory, undoSaved };
   });
 }
 
@@ -160,7 +206,7 @@ export async function handleUndo(
   const project = await resolveProject(paseo, workspaceId);
   const result = await undoChange(project, USER, changeId);
   if (result.row && result.agentId) publishRow({ paseo }, result.agentId, result.row);
-  return { undone: result.undone, message: result.message };
+  return { undone: result.undone, message: result.message, undoSaved: result.undoSaved };
 }
 
 /** Opens a path in the desktop's file manager. Tests replace it so nothing pops up. */
@@ -176,11 +222,17 @@ export function setLauncherForTests(next: (target: string) => void): void {
 }
 
 export async function handleOpenFolder(
-  { workspaceId }: RpcInput<typeof openFolderRpc>,
+  { workspaceId, old }: RpcInput<typeof openFolderRpc>,
   { paseo }: HandlerContext,
 ): Promise<RpcOutput<typeof openFolderRpc>> {
   if (process.platform === "win32") throw new Error("Open folder is not supported on Windows daemons yet");
   const project = await resolveProject(paseo, workspaceId);
+  if (old) {
+    const split = await findSplit(project, workspaceId);
+    if (!split) throw new Error("No older notes found.");
+    launch(split.folder);
+    return { path: split.folder };
+  }
   const folder = projectFolder(project);
   // Create it, so there is something to open before the first save.
   await mkdir(`${folder}/memories`, { recursive: true });

@@ -1,8 +1,11 @@
 import { mkdir, watch } from "node:fs/promises";
-import type { PaseoApi } from "@getpaseo/client";
-import type { PluginServerContext } from "@getpaseo/plugin/server";
+import type { PaseoAgent, PaseoApi } from "@getpaseo/client";
+import type { PluginServerContext, PluginSessionOpenRequest } from "@getpaseo/plugin/server";
+import type { OpenSession, SessionState } from "../shared/memory";
 import type { MemorySettingsHandle } from "./settings";
+import { ProjectGoneError, resolveProject } from "./project";
 import { contentHash } from "./prompt";
+import { cwdAllowed } from "./rollout";
 import { DATA_ROOT, loadDoc, onAnyChange, slugFor, type ProjectRef } from "./store";
 
 export { contentHash };
@@ -26,6 +29,12 @@ interface Session {
   provider: string;
   /** Content hash of the memory this session was opened with. */
   hash: string;
+  /**
+   * False when the running session may still have an earlier block. After a plugin restart, newer
+   * Paseo versions run the open hook again for live sessions without reopening them. The request
+   * looks the same as a real reopen.
+   */
+  hashCertain: boolean;
   /** Set from the first turn end; subagents are never reloaded. */
   isChild: boolean | null;
 }
@@ -48,10 +57,12 @@ export function recordInjection(
   project: ProjectRef,
   provider: string,
   hash: string,
+  reason: PluginSessionOpenRequest["reason"] = "create",
 ): void {
   api = paseo;
   const previous = sessions.get(agentId);
-  sessions.set(agentId, { workspaceId, project, provider, hash, isChild: previous?.isChild ?? null });
+  const hashCertain = reason !== "refresh" || (previous?.hashCertain === true && previous.hash === hash);
+  sessions.set(agentId, { workspaceId, project, provider, hash, hashCertain, isChild: previous?.isChild ?? null });
 }
 
 export function forgetAgent(agentId: string): void {
@@ -79,6 +90,60 @@ export function markFresh(agentId: string, hashBefore: string, hashAfter: string
 
 export async function currentHash(project: ProjectRef): Promise<string> {
   return contentHash(await loadDoc(project));
+}
+
+const LIST_PAGE = 200;
+const LIST_TIMEOUT_MS = 5_000;
+
+/**
+ * Agents that aren't closed. Paseo leaves out archived and background agents by default. A chat not
+ * reopened since a daemon restart is listed with its last saved status, so it can be here too.
+ */
+async function liveAgents(paseo: PaseoApi): Promise<PaseoAgent[]> {
+  const agents: PaseoAgent[] = [];
+  let cursor: string | undefined;
+  do {
+    const { entries, pageInfo } = await paseo.agents.list({
+      filter: { statuses: ["initializing", "idle", "running", "error"] },
+      page: { limit: LIST_PAGE, cursor },
+      timeout: LIST_TIMEOUT_MS,
+    });
+    agents.push(...entries.map((entry) => entry.agent));
+    cursor = (pageInfo.hasMore && pageInfo.nextCursor) || undefined;
+  } while (cursor);
+  return agents.filter((agent) => agent.status !== "closed" && !agent.archivedAt && !agent.background && !agent.internal);
+}
+
+function stateOf(agent: PaseoAgent, hash: string | null): SessionState {
+  if (!cwdAllowed(agent.cwd)) return "unknown";
+  if (!REFRESHABLE_PROVIDERS.has(agent.provider.split("/")[0])) return "tools-only";
+  const session = sessions.get(agent.id);
+  if (!session?.hashCertain || hash === null) return "unknown";
+  return session.hash === hash ? "current" : "outdated";
+}
+
+/**
+ * The project's open sessions, in any of its workspaces. `hash` is the current content hash, or
+ * null when the memory can't load. Throws when a workspace can't be looked up. Doesn't depend on the refresh setting: opens are always recorded.
+ */
+export async function openSessions(paseo: PaseoApi, project: ProjectRef, hash: string | null): Promise<OpenSession[]> {
+  const agents = await liveAgents(paseo);
+  // The list's own project key isn't the one memory uses, so each workspace is looked up.
+  const inProject = new Set<string>();
+  await Promise.all(
+    [...new Set(agents.map((agent) => agent.workspaceId))].map(async (workspaceId) => {
+      if (!workspaceId) return;
+      const found = await resolveProject(paseo, workspaceId).catch((error: unknown) => {
+        // Agents there get no memory either. Any other failure could hide sessions, so it's thrown.
+        if (error instanceof ProjectGoneError) return null;
+        throw error;
+      });
+      if (found?.key === project.key) inProject.add(workspaceId);
+    }),
+  );
+  return agents
+    .filter((agent) => agent.workspaceId && inProject.has(agent.workspaceId))
+    .map((agent) => ({ agentId: agent.id, title: agent.title, provider: agent.provider, state: stateOf(agent, hash) }));
 }
 
 /** Daemon items that outlive sessions; a reopen doesn't touch them. */
@@ -134,6 +199,8 @@ async function refreshIfStale(paseo: PaseoApi, agentId: string): Promise<void> {
   lastReload.set(agentId, Date.now());
   // The open hook runs again and records the new block.
   await paseo.agents.ref(agentId).reload();
+  const reopened = sessions.get(agentId);
+  if (reopened) reopened.hashCertain = true;
   console.log(`[project-memory] refreshed memory for agent ${agentId}`);
 }
 

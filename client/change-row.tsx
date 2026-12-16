@@ -165,7 +165,7 @@ export function ChangeRow({ theme, layout, item }: PluginTimelineItemProps<Timel
   const [busy, setBusy] = useState(false);
   // Optimistic until the server re-appends the row with fresh data.
   const [localUndone, setLocalUndone] = useState(false);
-  const [localEdit, setLocalEdit] = useState<{ title: string; summary: string | null } | null>(null);
+  const [localEdit, setLocalEdit] = useState<{ title: string; summary: string | null; undoSaved?: boolean } | null>(null);
 
   useEffect(() => {
     setLocalUndone(false);
@@ -182,7 +182,7 @@ export function ChangeRow({ theme, layout, item }: PluginTimelineItemProps<Timel
         setLocalUndone(true);
         setNotice(null);
       }
-      toast.show(result.message, { variant: result.undone ? "success" : "warning" });
+      toast.show(result.message, { variant: result.undone && result.undoSaved !== false ? "success" : "warning" });
     } catch (error) {
       toast.error(errorMessage(error, "Could not undo."));
     } finally {
@@ -221,6 +221,7 @@ export function ChangeRow({ theme, layout, item }: PluginTimelineItemProps<Timel
     if (!draft) return;
     setBusy(true);
     try {
+      let undoSaved: boolean | undefined;
       if (draft.kind === "memory") {
         const result = await updateMemory({
           workspaceId: data.workspaceId,
@@ -231,7 +232,8 @@ export function ChangeRow({ theme, layout, item }: PluginTimelineItemProps<Timel
           body: draft.body.trim(),
           fromChangeId: data.changeId,
         });
-        setLocalEdit({ title: result.entry.title, summary: result.entry.description });
+        undoSaved = result.undoSaved;
+        setLocalEdit({ undoSaved, title: result.entry.title, summary: result.entry.description });
       } else {
         const result = await updateDecision({
           workspaceId: data.workspaceId,
@@ -241,10 +243,15 @@ export function ChangeRow({ theme, layout, item }: PluginTimelineItemProps<Timel
           details: draft.body.trim() || null,
           fromChangeId: data.changeId,
         });
-        setLocalEdit({ title: result.entry.title, summary: result.entry.why });
+        undoSaved = result.undoSaved;
+        setLocalEdit({ undoSaved, title: result.entry.title, summary: result.entry.why });
       }
       setDraft(null);
-      toast.show(`Saved ${data.entryId}`, { variant: "success" });
+      if (undoSaved === false) {
+        toast.show("Change saved, but it can't be undone.", { variant: "warning" });
+      } else {
+        toast.show(`Saved ${data.entryId}`, { variant: "success" });
+      }
     } catch (error) {
       toast.error(errorMessage(error, "Could not save."));
     } finally {
@@ -328,7 +335,9 @@ export function ChangeRow({ theme, layout, item }: PluginTimelineItemProps<Timel
               <Text style={styles.muted}>Undone</Text>
             ) : (
               <View style={styles.actions}>
-                {data.action !== "undo" ? (
+                {data.undoSaved === false || localEdit?.undoSaved === false ? (
+                  <Text style={styles.muted}>Undo isn't available</Text>
+                ) : data.action !== "undo" ? (
                   <RowButton
                     styles={styles}
                     theme={theme}

@@ -25,15 +25,19 @@ import {
   watchMemorySubscription,
 } from "../shared/memory";
 import { MEMORY_TYPES, changeLabel, errorMessage, formatAge, formatKb, formatStatusAge, formatWhen, oneLine } from "./format";
+import { Preview } from "./preview";
+import { memoryQueryKey, refreshMemory } from "./query";
 
 type Theme = PluginWorkspacePanelProps["theme"];
 
+const TABS = [
+  { id: "entries", label: "Entries" },
+  { id: "preview", label: "What agents see" },
+] as const;
+type Tab = (typeof TABS)[number]["id"];
+
 const RECENT_LIMIT = 10;
 const WARN_RATIO = 0.9;
-
-export function memoryQueryKey(workspaceId: string) {
-  return ["project-memory", workspaceId] as const;
-}
 
 function useStyles(theme: Theme, compact: boolean) {
   return useMemo(() => {
@@ -53,6 +57,19 @@ function useStyles(theme: Theme, compact: boolean) {
       headerBody: { flex: 1, gap: 2 },
       headerTitle: { color: theme.colors.foreground, fontSize: 14, fontWeight: "600" as const },
       iconButton: { padding: compact ? 10 : 6, borderRadius: 6 },
+      tabs: {
+        flexDirection: "row" as const,
+        gap: 16,
+        paddingHorizontal: pad,
+        borderBottomWidth: 1,
+        borderBottomColor: theme.colors.border,
+      },
+      tab: { paddingVertical: compact ? 10 : 6, borderBottomWidth: 2, borderBottomColor: "transparent" },
+      tabOn: { borderBottomColor: theme.colors.accent },
+      tabText: { color: theme.colors.foregroundMuted, fontSize: 12, fontWeight: "500" as const },
+      tabTextOn: { color: theme.colors.foreground },
+      pane: { flex: 1 },
+      paneHidden: { display: "none" as const },
       notice: { color: theme.colors.foregroundMuted, fontSize: 12, lineHeight: 17, paddingHorizontal: pad, paddingTop: 8 },
       content: { paddingBottom: pad },
       sectionTitle: {
@@ -158,7 +175,7 @@ function useStyles(theme: Theme, compact: boolean) {
   }, [theme, compact]);
 }
 
-type Styles = ReturnType<typeof useStyles>;
+export type Styles = ReturnType<typeof useStyles>;
 
 interface Shared {
   workspaceId: string;
@@ -275,7 +292,15 @@ function TypeSelector({
 
 function useRefresh(workspaceId: string) {
   const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: memoryQueryKey(workspaceId) });
+  return () => refreshMemory(queryClient, workspaceId);
+}
+
+function showChangeToast(toast: ReturnType<typeof useToast>, undoSaved: boolean | undefined, message: string) {
+  if (undoSaved === false) {
+    toast.show("Change saved, but it can't be undone.", { variant: "warning" });
+  } else {
+    toast.show(message, { variant: "success" });
+  }
 }
 
 function useDelete(workspaceId: string, kind: "memory" | "decision", id: string) {
@@ -284,9 +309,9 @@ function useDelete(workspaceId: string, kind: "memory" | "decision", id: string)
   const remove = useRpc(deleteEntryRpc);
   return useMutation({
     mutationFn: () => remove({ workspaceId, kind, id }),
-    onSuccess: async () => {
+    onSuccess: async ({ undoSaved }) => {
       await refresh();
-      toast.show(`Deleted ${id}. Undo it under Recent changes.`, { variant: "success" });
+      showChangeToast(toast, undoSaved, `Deleted ${id}. Undo it under Recent changes.`);
     },
     onError: (error) => toast.error(errorMessage(error, "Could not delete.")),
   });
@@ -352,10 +377,10 @@ function MemoryRow({ workspaceId, styles, theme, entry, review, now }: Shared & 
   const saveMutation = useMutation({
     mutationFn: () =>
       update({ workspaceId, id: entry.id, title: oneLine(title), description: oneLine(description), type, body: body.trim() }),
-    onSuccess: async () => {
+    onSuccess: async ({ undoSaved }) => {
       setEditing(false);
       await refresh();
-      toast.show(`Saved ${entry.id}`, { variant: "success" });
+      showChangeToast(toast, undoSaved, `Saved ${entry.id}`);
     },
     onError: (error) => toast.error(errorMessage(error, "Could not save.")),
   });
@@ -482,10 +507,10 @@ function DecisionRow({ workspaceId, styles, theme, entry }: Shared & { entry: De
         why: oneLine(why) || null,
         details: details.trim() || null,
       }),
-    onSuccess: async () => {
+    onSuccess: async ({ undoSaved }) => {
       setEditing(false);
       await refresh();
-      toast.show(`Saved ${entry.id}`, { variant: "success" });
+      showChangeToast(toast, undoSaved, `Saved ${entry.id}`);
     },
     onError: (error) => toast.error(errorMessage(error, "Could not save.")),
   });
@@ -612,9 +637,9 @@ function StaleItem({ workspaceId, styles, theme, entry, review, now }: Shared & 
   const deleteMutation = useDelete(workspaceId, "memory", entry.id);
   const stillTrueMutation = useMutation({
     mutationFn: () => stillTrue({ workspaceId, id: entry.id }),
-    onSuccess: async () => {
+    onSuccess: async ({ undoSaved }) => {
       await refresh();
-      toast.show(`Marked ${entry.id} still true`, { variant: "success" });
+      showChangeToast(toast, undoSaved, `Marked ${entry.id} still true`);
     },
     onError: (error) => toast.error(errorMessage(error, "Could not update.")),
   });
@@ -665,7 +690,7 @@ function ChangeLine({
     mutationFn: () => undo({ workspaceId, changeId: change.id }),
     onSuccess: async (result) => {
       await refresh();
-      toast.show(result.message, { variant: result.undone ? "success" : "warning" });
+      toast.show(result.message, { variant: result.undone && result.undoSaved !== false ? "success" : "warning" });
     },
     onError: (error) => toast.error(errorMessage(error, "Could not undo.")),
   });
@@ -718,12 +743,14 @@ export function MemoryPanel({ theme, layout, workspaceId }: PluginWorkspacePanel
   const refresh = useRefresh(workspaceId);
   const getMemory = useRpc(getMemoryRpc);
   const openFolder = useRpc(openFolderRpc);
+  const [tab, setTab] = useState<Tab>("entries");
   const [showSuperseded, setShowSuperseded] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
   const memoryQuery = useQuery({
     queryKey: memoryQueryKey(workspaceId),
     queryFn: () => getMemory({ workspaceId }),
+    refetchInterval: (query) => query.state.data?.split ? 15_000 : false,
   });
 
   useSubscription(watchMemorySubscription, { workspaceId }, () => {
@@ -737,7 +764,7 @@ export function MemoryPanel({ theme, layout, workspaceId }: PluginWorkspacePanel
 
   // The daemon opens the folder on its own machine, so show the path too.
   const openMutation = useMutation({
-    mutationFn: () => openFolder({ workspaceId }),
+    mutationFn: (old: boolean) => openFolder({ workspaceId, old }),
     onSuccess: (result) => toast.show(`Opened ${result.path}`, { variant: "info" }),
     onError: (error) => toast.error(errorMessage(error, "Could not open the memory folder.")),
   });
@@ -812,7 +839,7 @@ export function MemoryPanel({ theme, layout, workspaceId }: PluginWorkspacePanel
           hitSlop={8}
           accessibilityRole="button"
           accessibilityLabel="Refresh project memory"
-          onPress={() => void memoryQuery.refetch()}
+          onPress={() => void refresh()}
           style={styles.iconButton}
         >
           <Icon name="RefreshCw" size={16} color={theme.colors.foregroundMuted} />
@@ -822,115 +849,165 @@ export function MemoryPanel({ theme, layout, workspaceId }: PluginWorkspacePanel
           accessibilityRole="button"
           accessibilityLabel="Open the memory folder"
           disabled={openMutation.isPending}
-          onPress={() => openMutation.mutate()}
+          onPress={() => openMutation.mutate(false)}
           style={styles.iconButton}
         >
           <Icon name="FolderOpen" size={16} color={theme.colors.foregroundMuted} />
         </Pressable>
       </View>
-      {memoryQuery.isError ? (
-        <Text style={styles.error}>{errorMessage(memoryQuery.error, "Could not load project memory.")}</Text>
-      ) : memoryQuery.isPending || !data ? (
-        <Loading />
-      ) : (
-        <ScrollView contentContainerStyle={styles.content}>
-          {!data.hookEnabled ? (
-            <Text style={styles.notice}>
-              This project is left out in rollout.json, so its agents don't get project memory. You can still edit it here.
-            </Text>
-          ) : null}
-          {needsReview ? (
-            <View style={styles.review}>
-              <Text style={styles.reviewTitle} accessibilityRole="header">
-                Review
-              </Text>
-              {nearFull ? (
-                <View style={styles.reviewItem}>
-                  <Text style={full ? styles.danger : styles.warning}>
-                    {full
-                      ? "Memory is full: merge, shorten or remove something. Agents can't save more until then."
-                      : `Always-loaded memory is at ${percent}% of its budget. Merge, shorten or remove something soon.`}
-                  </Text>
+      <View style={styles.tabs} accessibilityRole="tablist">
+        {TABS.map(({ id, label }) => {
+          const on = id === tab;
+          return (
+            <Pressable
+              key={id}
+              hitSlop={4}
+              accessibilityRole="tab"
+              accessibilityLabel={label}
+              accessibilityState={{ selected: on }}
+              aria-selected={on}
+              onPress={() => setTab(id)}
+              style={[styles.tab, on ? styles.tabOn : null]}
+            >
+              <Text style={[styles.tabText, on ? styles.tabTextOn : null]}>{label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      {/* Hidden, not removed, so switching tabs keeps an unsaved edit. */}
+      <View style={tab === "entries" ? styles.pane : styles.paneHidden}>
+        {memoryQuery.isError ? (
+          <Text style={styles.error}>{errorMessage(memoryQuery.error, "Could not load project memory.")}</Text>
+        ) : null}
+        {/* A failed refresh keeps the list, and any unsaved edit in it. */}
+        {!data ? (
+          memoryQuery.isError ? null : <Loading />
+        ) : (
+          <ScrollView contentContainerStyle={styles.content}>
+            {data.split ? (
+              <View>
+                <Text style={styles.notice}>
+                  {data.split.count === 1
+                    ? "This project has 1 older note from before it got a git remote. Agents don't see it: "
+                    : `This project has ${data.split.count} older notes from before it got a git remote. Agents don't see them: `}
+                  {data.split.folder}
+                </Text>
+                <View style={[styles.actions, { paddingHorizontal: styles.pad }]}>
+                  <SmallButton
+                    styles={styles}
+                    theme={theme}
+                    icon="FolderOpen"
+                    label="Open old folder"
+                    accessibilityLabel="Open old folder"
+                    disabled={openMutation.isPending}
+                    onPress={() => openMutation.mutate(true)}
+                  />
                 </View>
-              ) : null}
-              {groups.staleEntries.length > 0 ? (
-                <Text style={[styles.meta, { paddingHorizontal: layout.compact ? 10 : 12, paddingTop: 4 }]}>
-                  These status notes haven't changed in a while. Are they still true?
-                </Text>
-              ) : null}
-              {groups.staleEntries.map((entry) => (
-                <StaleItem key={entry.id} {...shared} entry={entry} review={groups.review(entry.id)} now={now} />
-              ))}
-              {groups.oldEntries.length > 0 ? (
-                <Text style={[styles.meta, { paddingHorizontal: layout.compact ? 10 : 12, paddingTop: 4 }]}>
-                  These notes haven't changed in over {OLD_NOTE_DAYS} days. Are they still true?
-                </Text>
-              ) : null}
-              {groups.oldEntries.map((entry) => (
-                <StaleItem key={entry.id} {...shared} entry={entry} review="old" now={now} />
-              ))}
-            </View>
-          ) : null}
-          {isEmpty ? (
-            <View style={styles.empty}>
-              <Text style={styles.emptyTitle}>Nothing saved yet</Text>
-              <Text style={styles.body}>
-                Agents add decisions and memories here as you work, and every agent in this project gets them.
-                Rules belong in the project's AGENTS.md.
+              </View>
+            ) : null}
+            {!data.hookEnabled ? (
+              <Text style={styles.notice}>
+                This project is left out in rollout.json, so its agents don't get project memory. You can still edit it here.
               </Text>
-            </View>
-          ) : (
-            <>
-              {memorySection("Status", groups.status)}
-              {memorySection("Context", groups.context)}
-              {memorySection("Gotchas", groups.gotcha)}
-              {decisions.length > 0 ? <SectionTitle styles={styles}>Decisions</SectionTitle> : null}
-              {decisions.length > 0 && activeDecisions.length === 0 ? (
-                <Text style={styles.notice}>No active decisions.</Text>
-              ) : null}
-              {activeDecisions.map((entry) => (
-                <DecisionRow key={entry.id} {...shared} entry={entry} />
-              ))}
-              {supersededDecisions.length > 0 ? (
-                <>
-                  <Pressable
-                    hitSlop={8}
-                    accessibilityRole="button"
-                    accessibilityLabel={showSuperseded ? "Hide superseded decisions" : "Show superseded decisions"}
-                    accessibilityState={{ expanded: showSuperseded }}
-                    onPress={() => setShowSuperseded((v) => !v)}
-                    style={styles.toggle}
-                  >
-                    <Icon
-                      name={showSuperseded ? "ChevronDown" : "ChevronRight"}
-                      size={14}
-                      color={theme.colors.foregroundMuted}
-                    />
-                    <Text style={styles.meta}>Superseded ({supersededDecisions.length})</Text>
-                  </Pressable>
-                  {showSuperseded
-                    ? supersededDecisions.map((entry) => <DecisionRow key={entry.id} {...shared} entry={entry} />)
-                    : null}
-                </>
-              ) : null}
-            </>
-          )}
-          {recent.length > 0 ? (
-            <View style={styles.recent}>
-              <SectionTitle styles={styles}>Recent changes</SectionTitle>
-              {recent.map((change) => (
-                <ChangeLine
-                  key={change.id}
-                  {...shared}
-                  change={change}
-                  memoryType={change.kind === "memory" ? (groups.types.get(change.entryId) ?? null) : null}
-                  now={now}
-                />
-              ))}
-            </View>
-          ) : null}
-        </ScrollView>
-      )}
+            ) : null}
+            {needsReview ? (
+              <View style={styles.review}>
+                <Text style={styles.reviewTitle} accessibilityRole="header">
+                  Review
+                </Text>
+                {nearFull ? (
+                  <View style={styles.reviewItem}>
+                    <Text style={full ? styles.danger : styles.warning}>
+                      {full
+                        ? "Memory is full: merge, shorten or remove something. Agents can't save more until then."
+                        : `Always-loaded memory is at ${percent}% of its budget. Merge, shorten or remove something soon.`}
+                    </Text>
+                  </View>
+                ) : null}
+                {groups.staleEntries.length > 0 ? (
+                  <Text style={[styles.meta, { paddingHorizontal: layout.compact ? 10 : 12, paddingTop: 4 }]}>
+                    These status notes haven't changed in a while. Are they still true?
+                  </Text>
+                ) : null}
+                {groups.staleEntries.map((entry) => (
+                  <StaleItem key={entry.id} {...shared} entry={entry} review={groups.review(entry.id)} now={now} />
+                ))}
+                {groups.oldEntries.length > 0 ? (
+                  <Text style={[styles.meta, { paddingHorizontal: layout.compact ? 10 : 12, paddingTop: 4 }]}>
+                    These notes haven't changed in over {OLD_NOTE_DAYS} days. Are they still true?
+                  </Text>
+                ) : null}
+                {groups.oldEntries.map((entry) => (
+                  <StaleItem key={entry.id} {...shared} entry={entry} review="old" now={now} />
+                ))}
+              </View>
+            ) : null}
+            {isEmpty ? (
+              <View style={styles.empty}>
+                <Text style={styles.emptyTitle}>Nothing saved yet</Text>
+                <Text style={styles.body}>
+                  Agents add decisions and memories here as you work, and every agent in this project gets them.
+                  Rules belong in the project's AGENTS.md.
+                </Text>
+              </View>
+            ) : (
+              <>
+                {memorySection("Status", groups.status)}
+                {memorySection("Context", groups.context)}
+                {memorySection("Gotchas", groups.gotcha)}
+                {decisions.length > 0 ? <SectionTitle styles={styles}>Decisions</SectionTitle> : null}
+                {decisions.length > 0 && activeDecisions.length === 0 ? (
+                  <Text style={styles.notice}>No active decisions.</Text>
+                ) : null}
+                {activeDecisions.map((entry) => (
+                  <DecisionRow key={entry.id} {...shared} entry={entry} />
+                ))}
+                {supersededDecisions.length > 0 ? (
+                  <>
+                    <Pressable
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel={showSuperseded ? "Hide superseded decisions" : "Show superseded decisions"}
+                      accessibilityState={{ expanded: showSuperseded }}
+                      onPress={() => setShowSuperseded((v) => !v)}
+                      style={styles.toggle}
+                    >
+                      <Icon
+                        name={showSuperseded ? "ChevronDown" : "ChevronRight"}
+                        size={14}
+                        color={theme.colors.foregroundMuted}
+                      />
+                      <Text style={styles.meta}>Superseded ({supersededDecisions.length})</Text>
+                    </Pressable>
+                    {showSuperseded
+                      ? supersededDecisions.map((entry) => <DecisionRow key={entry.id} {...shared} entry={entry} />)
+                      : null}
+                  </>
+                ) : null}
+              </>
+            )}
+            {recent.length > 0 ? (
+              <View style={styles.recent}>
+                <SectionTitle styles={styles}>Recent changes</SectionTitle>
+                {recent.map((change) => (
+                  <ChangeLine
+                    key={change.id}
+                    {...shared}
+                    change={change}
+                    memoryType={change.kind === "memory" ? (groups.types.get(change.entryId) ?? null) : null}
+                    now={now}
+                  />
+                ))}
+              </View>
+            ) : null}
+          </ScrollView>
+        )}
+      </View>
+      {tab === "preview" ? (
+        <View style={styles.pane}>
+          <Preview workspaceId={workspaceId} theme={theme} styles={styles} />
+        </View>
+      ) : null}
     </View>
   );
 }

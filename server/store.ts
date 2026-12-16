@@ -293,9 +293,15 @@ async function readLog(project: ProjectRef): Promise<ChangeLog> {
   return { nextDecision: parsed.next?.d ?? 1, changes: entries };
 }
 
-async function writeLog(project: ProjectRef, log: ChangeLog): Promise<void> {
+async function writeLog(project: ProjectRef, log: ChangeLog): Promise<boolean> {
   const body = { version: 2, next: { d: log.nextDecision }, changes: log.changes.slice(-MAX_LOG_ENTRIES) };
-  await writeAtomic(logFile(project), `${JSON.stringify(body, null, 2)}\n`);
+  try {
+    await writeAtomic(logFile(project), `${JSON.stringify(body, null, 2)}\n`);
+    return true;
+  } catch (error) {
+    console.error("[project-memory] change log write failed", error);
+    return false;
+  }
 }
 
 export async function readRecent(project: ProjectRef): Promise<MemoryChange[]> {
@@ -506,6 +512,7 @@ function fillDates(doc: MemoryDoc, affected: Affected, date: string): void {
 }
 
 export interface MutationResult {
+  undoSaved?: boolean;
   /** Null when the change turned out to change nothing. */
   change: MemoryChange | null;
   memory: MemoryEntry | null;
@@ -635,14 +642,11 @@ async function mutate(
     if (rowTarget) change.row = makeRow(project, rowTarget, change, summary.replaced ?? []);
 
     await writeAffected(project, doc, sources, affected);
-    try {
-      await writeLog(project, { nextDecision: doc.nextDecision, changes: [...log.changes, change] });
-    } catch (error) {
-      // The memory itself is saved; only undo history for this change is lost.
-      console.error("[project-memory] change log write failed", error);
-    }
+    const undoSaved = await writeLog(project, { nextDecision: doc.nextDecision, changes: [...log.changes, change] });
+    if (!undoSaved && change.row) change.row.undoSaved = false;
     emitChange(project);
     return {
+      undoSaved,
       change: memoryChange.parse(change),
       memory: summary.kind === "memory" ? (findMemory(doc, summary.entryId) ?? null) : null,
       decision: summary.kind === "decision" ? (findDecision(doc, summary.entryId) ?? null) : null,
@@ -948,6 +952,7 @@ export function markStillTrue(project: ProjectRef, actor: Actor, id: string): Pr
 }
 
 export interface UndoResult {
+  undoSaved?: boolean;
   undone: boolean;
   message: string;
   /** The undone change's chat row, marked undone, so the caller can re-append it. */
@@ -974,7 +979,7 @@ export async function undoChange(project: ProjectRef, actor: Actor, changeId: st
   if (!CHANGE_ID_PATTERN.test(changeId)) return { undone: false, message: "Invalid change id.", row: null, agentId: null };
   let outcome: UndoResult = { undone: false, message: "", row: null, agentId: null };
   try {
-    await mutate(project, actor, "undo", (doc, { log }) => {
+    const result = await mutate(project, actor, "undo", (doc, { log }) => {
       const target = log.find((change) => change.id === changeId);
       if (!target) throw new MemoryRefusal("That change is too old to undo; edit the entry in the panel instead.");
       if (target.action === "undo") throw new MemoryRefusal("An undo can't be undone.");
@@ -1008,6 +1013,8 @@ export async function undoChange(project: ProjectRef, actor: Actor, changeId: st
       };
       return { kind: target.kind, entryId: target.entryId };
     });
+    outcome.undoSaved = result.undoSaved;
+    if (result.undoSaved === false) outcome.message += " Couldn't mark it as undone in Recent changes.";
   } catch (error) {
     if (error instanceof MemoryRefusal) return { undone: false, message: error.message, row: null, agentId: null };
     throw error;
@@ -1029,7 +1036,7 @@ export async function amendFromRow(
   project: ProjectRef,
   changeId: string,
   edit: { kind: "memory"; id: string; fields: MemoryFields } | { kind: "decision"; id: string; fields: DecisionFields },
-): Promise<{ memory: MemoryEntry | null; decision: DecisionEntry | null; refresh: RowRefresh | null } | null> {
+): Promise<{ memory: MemoryEntry | null; decision: DecisionEntry | null; refresh: RowRefresh | null; undoSaved: boolean } | null> {
   const fields = edit.kind === "memory" ? cleanMemoryFields(edit.fields) : cleanDecisionFields(edit.fields);
   return withLock(project, async () => {
     const sources = await readSources(project);
@@ -1071,9 +1078,10 @@ export async function amendFromRow(
     const affected: Affected =
       edit.kind === "memory" ? { memories: [edit.id], decisions: [] } : { memories: [], decisions: [edit.id] };
     await writeAffected(project, doc, sources, affected);
-    await writeLog(project, { nextDecision: Math.max(doc.nextDecision, log.nextDecision), changes: log.changes });
+    const undoSaved = await writeLog(project, { nextDecision: Math.max(doc.nextDecision, log.nextDecision), changes: log.changes });
+    if (!undoSaved && target.row) target.row.undoSaved = false;
     emitChange(project);
-    return { memory, decision, refresh: target.row ? { row: target.row, agentId: target.agentId } : null };
+    return { memory, decision, undoSaved, refresh: target.row ? { row: target.row, agentId: target.agentId } : null };
   });
 }
 

@@ -19,9 +19,10 @@ import {
   type MemoryEntry,
   type TimelineRowData,
 } from "../shared/memory";
-import { oneLine, sortDecisions, sortMemories, type MemoryDoc } from "./format";
+import { oneLine, type MemoryDoc } from "./format";
 import { resolveProject } from "./project";
-import { DETAILS_MARKER, POLICY, statusAge, usage } from "./prompt";
+import { decisionLine, isPlainRead, memoryLine, readText } from "./read";
+import { POLICY } from "./prompt";
 import { linkContext, linkedFrom, missingLinks } from "./links";
 import { looksLikeLabel } from "./similar";
 import type { SavePolicy } from "../shared/settings";
@@ -68,24 +69,6 @@ async function projectFor(context: AgentToolContext): Promise<ProjectRef> {
   const workspaceId = context.agent.workspaceId;
   if (!workspaceId) throw new MemoryRefusal("This agent is not in a Paseo workspace, so it has no project memory.");
   return resolveProject(context.paseo, workspaceId);
-}
-
-const TYPE_LABELS = { status: "Status", context: "Context", gotcha: "Gotchas" } as const;
-
-function memoryLine(memory: MemoryEntry, now: Date): string {
-  const state = statusAge(memory, now);
-  const mark = state === "unconfirmed" ? ", not confirmed" : state === "stale" ? ", stale" : "";
-  const date = memory.updated ? ` (updated ${memory.updated}${mark})` : "";
-  const details = memory.body.trim() ? DETAILS_MARKER : "";
-  return `- [${memory.id}] ${memory.title}${memory.description ? `: ${memory.description}` : ""}${details}${date}`;
-}
-
-function decisionLine(decision: DecisionEntry): string {
-  const details = decision.details?.trim() ? DETAILS_MARKER : "";
-  const parts = [`- [${decision.id}] ${decision.date ? `${decision.date}: ` : ""}${decision.title}${details}`];
-  if (decision.why) parts.push(`  why: ${decision.why}`);
-  if (decision.supersededBy) parts.push(`  superseded by: ${decision.supersededBy}`);
-  return parts.join("\n");
 }
 
 function fullMemory(memory: MemoryEntry): string {
@@ -164,38 +147,9 @@ export function makeReadTool(settings: MemorySettingsHandle | null) {
           if (memory) return { text: [fullMemory(memory), ...linkContext(doc, id)].join("\n") };
           return { isError: true, text: `No memory or decision "${id}" in this project. Call project_memory_read without arguments for the index.` };
         }
-        const words = (input.query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
-        const matches = (text: string) => {
-          const haystack = text.toLowerCase();
-          return words.every((word) => haystack.includes(word));
-        };
-        const memories = sortMemories(doc.memories)
-          .filter((memory) => !input.type || memory.type === input.type)
-          .filter((memory) => matches(`${memory.id} ${memory.title} ${memory.description} ${memory.body}`));
-        const sections: string[] = [`Project memory: ${doc.name}`];
-        if (words.length) sections.push(`Matches for "${input.query!.trim()}":`);
-        for (const type of ["status", "context", "gotcha"] as const) {
-          if (input.type && input.type !== type) continue;
-          const ofType = memories.filter((memory) => memory.type === type);
-          if (!ofType.length && words.length) continue;
-          sections.push(`\n${TYPE_LABELS[type]}:`, ofType.map((memory) => memoryLine(memory, now)).join("\n") || "(none)");
-        }
-        if (!input.type) {
-          const decisions = sortDecisions(doc.decisions)
-            .filter((decision) => input.include_superseded || !decision.supersededBy)
-            .filter((decision) => matches(`${decision.id} ${decision.title} ${decision.why ?? ""} ${decision.details ?? ""}`));
-          if (decisions.length || !words.length) {
-            sections.push("\nDecisions, newest first:", decisions.map(decisionLine).join("\n") || "(none)");
-          }
-        }
-        if (words.length && sections.length === 2) sections.push("(nothing found)");
-        sections.push("\nPass `id` to read a memory's body or a decision's details.");
         // Agents without the block (ACP providers) get the save policy here.
-        if (!words.length && !input.type) {
-          const policy = settings ? await readSavePolicy(settings) : "careful";
-          sections.push("", usage(policy));
-        }
-        return { text: sections.join("\n") };
+        const policy = isPlainRead(input) && settings ? await readSavePolicy(settings) : "careful";
+        return { text: readText(doc, input, policy, now) };
       } catch (error) {
         return refusal(error);
       }
@@ -365,7 +319,11 @@ function makeSaveTool(policy: SavePolicy) {
         }
         if (result.row) publishRow(context, context.agent.id, result.row);
         markFresh(context.agent.id, result.hashBefore, result.hashAfter);
-        return { text: savedMessage(result, input) };
+        const text = savedMessage(result, input);
+        if (result.undoSaved === false) {
+          return { text: text + "\nSaved, but its undo record couldn't be written, so this change can't be undone. Tell the user." };
+        }
+        return { text };
       } catch (error) {
         return refusal(error);
       }
@@ -406,7 +364,8 @@ type SaveInput = { description?: string; body?: string; details?: string };
 function savedMessage(result: MutationResult, input: SaveInput): string {
   const { change, memory, decision, doc } = result;
   if (memory) {
-    const verb = !change ? "Nothing changed in" : change.action === "add" ? "Saved" : "Updated";
+    const added = result.undoSaved === false ? "Added" : "Saved";
+    const verb = !change ? "Nothing changed in" : change.action === "add" ? added : "Updated";
     const lines = [`${verb} memory ${memory.id} (${memory.type}). ${budgetLine(doc)}`, memoryLine(memory, new Date())];
     if (result.titleChanged) lines.push(`The id stays ${memory.id}. If the topic changed, remove it and save a new memory.`);
     if (change) lines.push(...memoryHints(result, input));
@@ -455,7 +414,11 @@ export const removeMemoryTool = defineAgentTool({
       const dangling = linkers.length
         ? `\nThese entries still link to [[${id}]]: ${linkers.join(", ")}. Update or remove those links.`
         : "";
-      return { text: `Removed ${kind} ${id} from project memory: ${result.change?.title ?? id}.${again}${dangling}` };
+      const details = `${result.change?.title ?? id}.${again}${dangling}`;
+      if (result.undoSaved === false) {
+        return { text: `Project ${kind} ${id}: ${details}\nRemoved, but its undo record couldn't be written, so this change can't be undone. Tell the user.` };
+      }
+      return { text: `Removed ${kind} ${id} from project memory: ${details}` };
     } catch (error) {
       return refusal(error);
     }

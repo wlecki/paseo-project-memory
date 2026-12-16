@@ -3,6 +3,7 @@ import {
   deleteEntryRpc,
   getMemoryRpc,
   openFolderRpc,
+  previewRpc,
   stillTrueRpc,
   undoChangeRpc,
   updateDecisionRpc,
@@ -19,6 +20,7 @@ import {
   handleUpdateDecision,
   handleUpdateMemory,
   handleWatch,
+  makePreviewHandler,
 } from "./server/handlers";
 import { registerSessionHook } from "./server/hook";
 import { registerIdleRefresh } from "./server/refresh";
@@ -26,6 +28,7 @@ import { registerIdleRefresh } from "./server/refresh";
 export default function contribute(server: PluginServerContext) {
   const settings = server.registerSettings(memorySettings);
   server.handle(getMemoryRpc, handleGet);
+  server.handle(previewRpc, makePreviewHandler(settings));
   server.handle(updateMemoryRpc, handleUpdateMemory);
   server.handle(updateDecisionRpc, handleUpdateDecision);
   server.handle(deleteEntryRpc, handleDelete);

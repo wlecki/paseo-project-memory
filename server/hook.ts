@@ -1,8 +1,10 @@
 import type { PluginLaunchWrap, PluginServerContext } from "@getpaseo/plugin/server";
 import { WORKSPACE_ID_PATTERN } from "../shared/memory";
+import type { SavePolicy } from "../shared/settings";
 import { resolveProject } from "./project";
-import { buildInjection } from "./prompt";
-import { MemoryRefusal, loadDoc } from "./store";
+import type { MemoryDoc } from "./format";
+import { buildBlock, type Block } from "./prompt";
+import { MemoryRefusal, loadDoc, type ProjectRef } from "./store";
 import { makeReadTool, removeMemoryTool, saveToolFor } from "./tools";
 import { contentHash, forgetAgent, recordInjection } from "./refresh";
 import { cwdAllowed, hookEnabledFor } from "./rollout";
@@ -35,6 +37,21 @@ function timeout(ms: number): Promise<undefined> {
   return new Promise((resolve) => setTimeout(() => resolve(undefined), ms).unref?.());
 }
 
+/** The project's memory, or the refusal when the folder is too big to load. */
+export async function loadForSession(project: ProjectRef): Promise<MemoryDoc | MemoryRefusal> {
+  return loadDoc(project).catch((error: unknown) => {
+    if (error instanceof MemoryRefusal) return error;
+    throw error;
+  });
+}
+
+/** What a new session gets in its system prompt. The panel's preview shows the same. */
+export function sessionBlock(loaded: MemoryDoc | MemoryRefusal, policy: SavePolicy, now: Date): Block {
+  if (!(loaded instanceof MemoryRefusal)) return buildBlock(loaded, policy, now);
+  const text = `Project memory couldn't load: ${loaded.message}`;
+  return { text, entries: [], fixedBytes: Buffer.byteLength(text, "utf8"), leftOut: [] };
+}
+
 /**
  * Gives interactive workspace agents the project memory block and tools, hidden (background)
  * agents included unless the backgroundAgents setting is off.
@@ -54,21 +71,15 @@ export function registerSessionHook(server: PluginServerContext, settings: Memor
         if (!hookEnabledFor(project.key)) return undefined;
         const [doc, hookSettings] = await Promise.all([
           // A folder too big to load still gets the tools and a short note why it's empty.
-          loadDoc(project).catch((error: unknown) => {
-            if (error instanceof MemoryRefusal) return error;
-            throw error;
-          }),
+          loadForSession(project),
           readHookSettings(settings),
         ]);
         const { savePolicy } = hookSettings;
         if (request.background && !hookSettings.backgroundAgents) return undefined;
         // The save tool's description carries the policy, so it's picked per session open.
         const tools = [readTool, saveToolFor(savePolicy), removeMemoryTool];
-        if (doc instanceof MemoryRefusal) {
-          return { project, hash: null, hookSettings, tools, block: `Project memory couldn't load: ${doc.message}` };
-        }
-        const block = buildInjection(doc, savePolicy, new Date());
-        return { project, hash: contentHash(doc), hookSettings, tools, block };
+        const block = sessionBlock(doc, savePolicy, new Date()).text;
+        return { project, hash: doc instanceof MemoryRefusal ? null : contentHash(doc), hookSettings, tools, block };
       })();
       const result = await Promise.race([additions, timeout(HOOK_TIMEOUT_MS)]);
       if (result === undefined) {
@@ -78,7 +89,9 @@ export function registerSessionHook(server: PluginServerContext, settings: Memor
       const injection = result.block;
       // Hidden agents aren't tracked for idle refresh, so a refresh never reopens an agent you can't see.
       if (result.hash === null || request.background) forgetAgent(request.agentId);
-      else recordInjection(paseo, request.agentId, workspaceId, result.project, request.provider, result.hash);
+      else {
+        recordInjection(paseo, request.agentId, workspaceId, result.project, request.provider, result.hash, request.reason);
+      }
       const provider = request.provider.split("/")[0];
       const disableClaude = provider === "claude" && result.hookSettings.turnOffClaudeMemory;
       const disableCodex = provider === "codex" && result.hookSettings.turnOffCodexMemory;
