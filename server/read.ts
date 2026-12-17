@@ -3,7 +3,7 @@ import { groupEntryRef } from "../shared/groups";
 import type { SavePolicy } from "../shared/settings";
 import { appliesMark, sortDecisions, sortMemories, type MemoryDoc } from "./format";
 import type { LoadedGroup } from "./group-load";
-import { GROUP_LOAD_FAILED, GROUP_RULES } from "./group-text";
+import { GROUP_EMPTY, GROUP_LOAD_FAILED, GROUP_RULES } from "./group-text";
 import { DETAILS_MARKER, statusAge, usage } from "./prompt";
 
 const TYPE_LABELS = { status: "Status", context: "Context", gotcha: "Gotchas" } as const;
@@ -71,12 +71,19 @@ export function foundInGroup(group: LoadedGroup | null, input: ReadFilter): stri
   return [...memories, ...decisions].map((entry) => entry.id);
 }
 
+/** The group has no entries at all. Only a plain read says so. */
+function emptyGroup(group: LoadedGroup, input: ReadFilter): boolean {
+  return !!group.doc && isPlainRead(input) && !group.doc.memories.length && !group.doc.decisions.length;
+}
+
 /** The group's part of a read, empty when it has nothing to list. */
 function groupLines(group: LoadedGroup, input: ReadFilter, now: Date): string[] {
   if (!group.doc) return [`\n${GROUP_LOAD_FAILED}`];
   const { memories, decisions } = listed(group.doc, input);
+  const heading = `\nGroup memory: ${group.name} (shared notes, read only)`;
+  if (emptyGroup(group, input)) return [heading, GROUP_EMPTY];
   if (!memories.length && !decisions.length) return [];
-  const lines = [`\nGroup memory: ${group.name} (shared notes, read only)`];
+  const lines = [heading];
   for (const type of ["context", "gotcha"] as const) {
     const ofType = memories.filter((memory) => memory.type === type);
     if (!ofType.length) continue;
@@ -114,7 +121,7 @@ export function readText(doc: MemoryDoc, input: ReadFilter, policy: SavePolicy, 
   if (isPlainRead(input)) {
     // Agents without the block (ACP providers) get the save policy here, and the rules for group entries.
     sections.push("", usage(policy));
-    if (shared.length && group?.doc) sections.push("", GROUP_RULES);
+    if (shared.length && group?.doc && !emptyGroup(group, input)) sections.push("", GROUP_RULES);
   }
   return sections.join("\n");
 }

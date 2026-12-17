@@ -85,7 +85,23 @@ const ids = (...of: string[]) => of.map((name) => `p-${name}`);
 await groups.createGroup({ id: "example-sites", name: "Example sites", about: "Small sites built on the same template", projectIds: ids("shop", "blog") }, listed);
 await groups.createGroup({ id: "other-sites", name: "Other sites", about: "", projectIds: ids("other") }, listed);
 await groups.createGroup({ id: "old-sites", name: "Old sites", about: "", projectIds: [] }, listed);
-assert.deepEqual(await answers("shop"), before.shop, "an empty group changes nothing");
+// A group without entries adds its sentence to a plain read, and nothing else changes.
+{
+  const sentence = "Nothing shared yet. Only the user can share notes with this group. If you find something that its other projects should know, say so in the chat.";
+  const after = await answers("shop");
+  assert.equal(after.length, before.shop.length);
+  for (const [index, input] of queries.entries()) {
+    const plain = !input.query && !input.type;
+    const without = before.shop[index];
+    const end = without.indexOf("\n\nPass `id`");
+    const expected = plain ? `${without.slice(0, end)}\n\n${HEADING}\n${sentence}${without.slice(end)}` : without;
+    assert.equal(after[index], expected, `empty group: ${JSON.stringify(input)}`);
+    assert(!after[index].includes(GROUP_RULES), "no rules without entries");
+  }
+  assert.deepEqual(after.slice(queries.length), before.shop.slice(queries.length));
+  assert.equal(after[0].replace(`\n\n${HEADING}\n${sentence}`, ""), before.shop[0], "only the group's part is new");
+  assert.deepEqual(await answers("outside"), before.outside, "a project outside it is not told");
+}
 
 const site = { groupId: "example-sites", name: "Example sites" };
 const add = (id: string, draft: any) => groups.withGroup(id, (ref: any) => store.addGroupEntry(ref, draft));

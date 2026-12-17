@@ -228,9 +228,31 @@ for (const policy of policies) {
   const draft = (title: string, extra: any = {}) => ({ kind: "memory", type: "gotcha", title, description: "d".repeat(150), body: "", applies: null, ...extra });
   const member = { key: projects.member.key, name: projects.member.name };
   await store.saveDecision(member, user, { title: "The project's d1" });
-  await store.addGroupEntry(ref, { kind: "decision", title: "The group's d1", why: "shared", details: null, applies: "new sites" });
   const session = (id: string, workspaceId: string) => ({ id, workspaceId, title: id, provider: "claude", cwd: "/work/shop", status: "idle" });
   const total = (preview: any) => preview.entries.reduce((sum: number, e: any) => sum + e.bytes, preview.fixedBytes);
+
+  // A group without entries: its sentence, the same in the hook, the preview and the plain read.
+  {
+    const sentence = "# Group memory: Example sites\nAbout: Small sites\nNothing shared yet. Only the user can share notes with this group. If you find something that its other projects should know, say so in the chat.";
+    const plugin = start("careful");
+    agents = [session("early", "member_ws")];
+    const opened = await plugin.open("early", "member_ws");
+    const preview = await plugin.preview("member_ws");
+    ok(preview.prompt.length === 2 && preview.prompt[1] === sentence && same(preview.prompt, opened.appendSystemPrompt), "empty group: the preview is what the hook adds");
+    ok(total(preview) === bytes(preview.prompt.join("")), "empty group: the sizes add up");
+    ok(preview.entries.every((e: any) => e.reason !== "shared") && preview.leftOut.length === 0, "empty group: no shared entries");
+    const tool = await read("careful", "member_ws");
+    const expected = "\nGroup memory: Example sites (shared notes, read only)\nNothing shared yet. Only the user can share notes with this group. If you find something that its other projects should know, say so in the chat.\n\nPass `id`";
+    ok(preview.toolsText === tool.text && tool.text.includes(expected), "empty group: the tools-only text has the sentence, like the read tool");
+    ok((await plugin.preview("outsider_ws")).prompt.length === 1, "empty group: nothing for a project outside it");
+    ok(same((await plugin.preview("member_ws")).sessions.map((s: any) => s.state), ["current"]), "empty group: the session is up to date");
+    // The first note changes the group's hash and the text.
+    await store.addGroupEntry(ref, { kind: "decision", title: "The group's d1", why: "shared", details: null, applies: "new sites" });
+    ok(same((await plugin.preview("member_ws")).sessions.map((s: any) => s.state), ["outdated"]), "empty group: the first note makes the session out of date");
+    ok(!(await plugin.preview("member_ws")).toolsText.includes("Nothing shared yet"), "the sentence is gone with the first note");
+    agents = [];
+    plugin.stop();
+  }
 
   for (const policy of policies) {
     const plugin = start(policy);

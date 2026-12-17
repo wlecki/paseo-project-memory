@@ -374,7 +374,10 @@ the user's instructions, then the project's entry, then the group's.
 - The hook reads the group after the project's files, for at most 2 s. If the entries can't be
   loaded, one line says so, if it fits. If `groups.json` can't be read or the group is unclear,
   agents get no line. Only the log and the panel say it.
-- An empty group adds nothing.
+- A group without entries adds its name, its about line and one sentence instead of the rules and
+  the list: nothing is shared yet, only the user can share, and agents should say in the chat what
+  the group's other projects should know. If that doesn't fit, nothing is added. A plain read shows
+  the same sentence under the group's heading. These sessions aren't counted as new chats.
 
 ### Sharing and editing
 
@@ -676,8 +679,9 @@ memory going from fresh to unconfirmed to stale, or a context memory getting its
 since" marker, is not a change. Still true on a context or gotcha memory isn't one either.
 
 The group hash covers the group's id, name and about line and everything on its entries' prompt
-lines except the age marker. It's `none` when the session got no text about a group: no group, no
-entries, an unclear group, or a `groups.json` that couldn't be read. It's `error` when the session got
+lines except the age marker. A group without entries has a hash too, so a rename or its first note
+counts as a change. It's `none` when the session got no text about a group: no group, an unclear
+group, or a `groups.json` that couldn't be read. It's `error` when the session got
 the line that the group's notes didn't load. If the group can't be loaded at a check, nothing is
 reopened, since that would only take the notes away. A session that misses its notes reopens once
 the group loads again.

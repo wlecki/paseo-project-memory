@@ -164,12 +164,12 @@ export async function loadGroupOf(paseo: PaseoApi, project: ProjectRef): Promise
 }
 
 /**
- * What a session saw of its group, to compare later: "none" when it got no text about one (an empty
- * group adds none either), "error" when it was told that the notes didn't load.
+ * What a session saw of its group, to compare later: "none" when it got no text about one, "error"
+ * when it was told that the notes didn't load. A group without entries has a hash too: its name and
+ * about line are in the text, and the first note changes it.
  */
 export function groupHashOf(load: GroupLoad): string {
   if (load.status === "failed") return "error";
   if (load.status !== "ready") return "none";
-  const { group, doc } = load;
-  return doc.memories.length || doc.decisions.length ? groupContentHash(group, doc) : "none";
+  return groupContentHash(load.group, load.doc);
 }

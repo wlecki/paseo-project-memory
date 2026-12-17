@@ -30,7 +30,7 @@ Bun.plugin({
 const store = await import(root + "/server/store.ts");
 checkDataRoot(store.DATA_ROOT);
 const { buildGroupSection, groupContentHash } = await import(root + "/server/group-block.ts");
-const { GROUP_RULES } = await import(root + "/server/group-text.ts");
+const { GROUP_RULES, GROUP_EMPTY } = await import(root + "/server/group-text.ts");
 const { buildBlock } = await import(root + "/server/prompt.ts");
 const { GROUPS_FILE } = await import(root + "/server/groups.ts");
 const { loadGroup, groupHashOf } = await import(root + "/server/group-load.ts");
@@ -79,7 +79,26 @@ Gotchas:
   assert.equal(section.entries.reduce((sum: number, e: any) => sum + e.bytes, section.fixedBytes), 915);
   const noAbout = build(example, BUDGET, { ...group, about: "" }).text;
   assert.equal(noAbout, text.replace("About: Small sites built on the same template\n", ""));
-  assert.deepEqual(build(doc()), { text: "", entries: [], fixedBytes: 0, leftOut: [] });
+}
+
+// A group without entries still says that agents can suggest notes.
+const EMPTY = "Nothing shared yet. Only the user can share notes with this group. If you find something that its other projects should know, say so in the chat.";
+const emptyText = `# Group memory: Example sites\nAbout: Small sites built on the same template\n${EMPTY}`;
+{
+  assert.equal(GROUP_EMPTY, EMPTY);
+  const withAbout = emptyText;
+  const noAbout = `# Group memory: Example sites\n${EMPTY}`;
+  const empty = build(doc());
+  assert.deepEqual(empty, { text: withAbout, entries: [], fixedBytes: bytes(withAbout), leftOut: [] });
+  assert(!empty.text.includes(GROUP_RULES));
+  assert.deepEqual(build(doc(), BUDGET, { ...group, about: "" }), { text: noAbout, entries: [], fixedBytes: bytes(noAbout), leftOut: [] });
+  // Too little room: nothing, and never a cut text. The limit is the section's 3 KB too.
+  const size = bytes(withAbout);
+  assert.deepEqual(build(doc(), size), { text: withAbout, entries: [], fixedBytes: size, leftOut: [] });
+  for (const room of [size - 1, 50, 0, -5]) assert.deepEqual(build(doc(), room), { text: "", entries: [], fixedBytes: 0, leftOut: [] });
+  // A long name and about line are cut like in the other texts, so it always fits the section.
+  const long = build(doc(), BUDGET, { ...group, name: "N".repeat(500), about: "A".repeat(2000) });
+  assert(long.text.includes("…") && bytes(long.text) <= 3072 && long.fixedBytes === bytes(long.text));
 }
 
 // Line order, cuts and the old mark.
@@ -113,6 +132,8 @@ function check(d: any, room: number): any {
     const dates = new Map([...d.decisions, ...d.memories].map((e: any) => [`example-sites/${e.id}`, e.updated ?? e.date]));
     const oldestShown = section.entries.map((e: any) => dates.get(e.id)).sort()[0];
     for (const e of section.leftOut) assert(dates.get(e.id)! <= oldestShown, "the oldest go first");
+  } else if (!all.length) {
+    assert(size === 0 || section.text.endsWith(EMPTY), "a group without entries: its sentence or nothing");
   } else if (size) {
     assert.equal(section.text, `# Group memory: Example sites\n${all.length} shared notes, not shown for space; call project_memory_read for them.`);
   }
@@ -302,8 +323,43 @@ writeGroups({ ...group, members: [{ projectId: "prj_shop", projectKey: "old", na
 await failing("unclear", [alone.shop], /different groups/);
 writeFileSync(GROUPS_FILE, valid);
 rmSync(groupDir, { recursive: true });
-await failing("no folder", [alone.shop], null);
-assert.equal(groupHashOf(await loadGroup(paseo, { key: KEY, name: "shop", projectId: "prj_shop" })), "none", "an empty group shows nothing");
+// A group without entries: its sentence, no usage count, and the project's part as before.
+await failing("no folder", [alone.shop, emptyText], null);
+assert(!existsSync(groupDir), "nothing is written for it");
+assert.equal((await parts("hugeName")).length, 1, "no room for it, so no part");
+assert.equal((await parts("blog")).length, 1, "a project outside the group gets nothing");
+{
+  const shop = { key: KEY, name: "shop", projectId: "prj_shop" };
+  const hashNow = async () => groupHashOf(await loadGroup(paseo, shop));
+  const empty = await hashNow();
+  assert.match(empty, /^[0-9a-f]{64}$/, "an empty group has a real hash");
+  assert.equal(empty, await hashNow(), "the same group, the same hash");
+  assert.equal(empty, groupContentHash(group, doc()));
+  // The about line counts, the members don't.
+  writeGroups({ ...group, about: "", members: members(...names) });
+  const noAbout = await hashNow();
+  assert.notEqual(noAbout, empty);
+  writeGroups({ ...group, about: "", members: members("shop") });
+  assert.equal(await hashNow(), noAbout);
+  writeGroups({ ...group, name: "Renamed", members: members(...names) });
+  const renamed = await hashNow();
+  assert(![empty, noAbout].includes(renamed), "a rename is a change");
+  assert.equal((await parts("shop"))[1], emptyText.replace("Example sites", "Renamed"));
+  writeGroups({ ...group, members: members(...names) });
+  // The first note is a change, and the notes' text takes over.
+  writeGroupDoc(doc([note(1, "context", "2027-01-11", "Staging logins", "Same login page")]));
+  const first = await hashNow();
+  assert(![empty, noAbout, renamed].includes(first) && /^[0-9a-f]{64}$/.test(first));
+  assert.equal((await parts("shop"))[1].includes(EMPTY), false);
+  rmSync(groupDir, { recursive: true });
+  assert.equal(await hashNow(), empty, "back to empty");
+  // No group, and an unclear one: still "none".
+  assert.equal(groupHashOf(await loadGroup(paseo, { key: ids.blog.key, name: "blog", projectId: "prj_blog" })), "none");
+  assert.equal(groupHashOf({ status: "none" }), "none");
+  assert.equal(groupHashOf({ status: "unclear" }), "none");
+  assert.equal(groupHashOf({ status: "unreadable", reason: "x" }), "none");
+  assert.equal(groupHashOf({ status: "failed", group, reason: "x" }), "error");
+}
 writeGroupDoc(example);
 writeFileSync(`${groupDir}/decisions.md`, "x".repeat(300 * 1024));
 await failing("too big", [alone.shop, FAILED], /decisions\.md is 300 KB/);

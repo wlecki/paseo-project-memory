@@ -117,7 +117,16 @@ assert.deepEqual(markersIn(JSON.stringify(files(store.projectFolder({ key: list[
 
 // The user makes a group and shares an edited copy of the first note, from its chat row.
 assert.equal((await rpc(rpcs.createGroupRpc, { id: "example-sites", name: "Example sites", about: "Small sites", projectIds: ["p_source", "p_blog", "p_landing"] })).status, "saved");
-assert.deepEqual(await everything(await open("blog")), before.blog, "an empty group changes nothing");
+{
+  // A group without entries adds only its sentence to the prompt and to a plain read.
+  const sentence = "Nothing shared yet. Only the user can share notes with this group. If you find something that its other projects should know, say so in the chat.";
+  const after = await everything(await open("blog"));
+  const added = [`\n\n# Group memory: Example sites\nAbout: Small sites\n${sentence}`, `\n\nGroup memory: Example sites (shared notes, read only)\n${sentence}`];
+  assert.equal(after.length, before.blog.length);
+  assert(after[0].includes(added[0]) && after.some((answer) => answer.includes(added[1])), "the sentence is in the prompt and in a plain read");
+  assert.deepEqual(after.map((answer) => added.reduce((text, extra) => text.replace(extra, ""), answer)), before.blog, "an empty group adds only its sentence");
+  assert.deepEqual(markersIn(JSON.stringify(after)), [], "and no note from another project");
+}
 const at = { workspaceId: "ws_source", groupId: "example-sites" };
 await source.call("save", { kind: "memory", updates: "zqclient-feed-times", description: "The ZQclient feed on ZQhost sends all times in UTC" });
 const row = rows.at(-1);

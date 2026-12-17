@@ -9,7 +9,7 @@ import {
 } from "../shared/groups";
 import { oneLine, sortDecisions, sortMemories, truncate, type MemoryDoc } from "./format";
 import { groupIndexLine } from "./group-render";
-import { GROUP_RULES } from "./group-text";
+import { GROUP_EMPTY, GROUP_RULES } from "./group-text";
 import type { Block } from "./prompt";
 
 type Heading = "Decisions:" | "Context:" | "Gotchas:";
@@ -76,17 +76,22 @@ function countFitting(byAge: GroupLine[], fixedBytes: number, limit: number): nu
 /**
  * The group's part of the system prompt, after the project block. `room` is what the project block
  * left of the budget. Over the limit, the oldest entries go first, whatever their type. When none
- * fits, two lines point to the read tool, and when those don't fit either the text is empty. So it
- * is for a group without entries. Like buildBlock, the sizes add up to the text's size.
+ * fits, two lines point to the read tool, and when those don't fit either the text is empty. A group
+ * without entries gets its name, about line and one sentence, or nothing when that doesn't fit. Like
+ * buildBlock, the sizes add up to the text's size.
  */
 export function buildGroupSection(group: GroupInfo, doc: MemoryDoc, room: number, now: Date): Block {
   const limit = Math.min(GROUP_SECTION_BYTES, room);
   const lines = groupLines(group, doc, now);
-  if (!lines.length) return { text: "", entries: [], fixedBytes: 0, leftOut: [] };
-
   const title = `# Group memory: ${truncate(oneLine(group.name), GROUP_NAME_MAX)}`;
   const about = truncate(oneLine(group.about), GROUP_ABOUT_MAX);
-  const head = [title, ...(about ? [`About: ${about}`] : []), GROUP_RULES].join("\n");
+  const intro = [title, ...(about ? [`About: ${about}`] : [])];
+  if (!lines.length) {
+    const text = [...intro, GROUP_EMPTY].join("\n");
+    const size = Buffer.byteLength(text, "utf8");
+    return size <= limit ? { text, entries: [], fixedBytes: size, leftOut: [] } : { text: "", entries: [], fixedBytes: 0, leftOut: [] };
+  }
+  const head = [...intro, GROUP_RULES].join("\n");
   // Newest first. A missing date counts as oldest.
   const byAge = [...lines].sort((a, b) => (a.date !== b.date ? (a.date < b.date ? 1 : -1) : b.number - a.number));
   const shown = new Set(byAge.slice(0, countFitting(byAge, Buffer.byteLength(head, "utf8"), limit)));
