@@ -374,10 +374,10 @@ the user's instructions, then the project's entry, then the group's.
 - The hook reads the group after the project's files, for at most 2 s. If the entries can't be
   loaded, one line says so, if it fits. If `groups.json` can't be read or the group is unclear,
   agents get no line. Only the log and the panel say it.
-- A group without entries adds its name, its about line and one sentence instead of the rules and
-  the list: nothing is shared yet, only the user can share, and agents should say in the chat what
-  the group's other projects should know. If that doesn't fit, nothing is added. A plain read shows
-  the same sentence under the group's heading. These sessions aren't counted as new chats.
+- A group without entries adds its name, its about line and a short text instead of the rules and the
+  list: nothing is shared yet, only the user can share, and agents should suggest stable facts in the
+  chat, not decisions or work in progress. If that doesn't fit, nothing is added. A plain read shows
+  the same text under the group's heading. These sessions aren't counted as new chats.
 
 ### Sharing and editing
 

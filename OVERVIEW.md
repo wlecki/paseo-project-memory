@@ -8,7 +8,7 @@ New agents don't know what you decided yesterday, or which problem the last agen
 
 **Groups**
 
-Put projects in a group to share notes between them. You edit a copy, then check the exact text and who will see it before you save. Only you can change shared notes.
+Put projects in a group to share notes between them, like how they relate or where things live. You edit a copy, then check the exact text and who will see it before you save. Only you can change shared notes.
 
 **You stay in control**
 

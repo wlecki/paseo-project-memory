@@ -119,7 +119,7 @@ assert.deepEqual(markersIn(JSON.stringify(files(store.projectFolder({ key: list[
 assert.equal((await rpc(rpcs.createGroupRpc, { id: "example-sites", name: "Example sites", about: "Small sites", projectIds: ["p_source", "p_blog", "p_landing"] })).status, "saved");
 {
   // A group without entries adds only its sentence to the prompt and to a plain read.
-  const sentence = "Nothing shared yet. Only the user can share notes with this group. If you find something that its other projects should know, say so in the chat.";
+  const sentence = "Nothing shared yet. Only the user can share notes with this group. It's for stable facts that agents in all its projects need: how the projects relate, where things live, traps they share. If you find one, say so in the chat. Decisions and work in progress usually belong in the project itself.";
   const after = await everything(await open("blog"));
   const added = [`\n\n# Group memory: Example sites\nAbout: Small sites\n${sentence}`, `\n\nGroup memory: Example sites (shared notes, read only)\n${sentence}`];
   assert.equal(after.length, before.blog.length);

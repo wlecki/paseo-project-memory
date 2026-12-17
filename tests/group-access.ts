@@ -87,7 +87,7 @@ await groups.createGroup({ id: "other-sites", name: "Other sites", about: "", pr
 await groups.createGroup({ id: "old-sites", name: "Old sites", about: "", projectIds: [] }, listed);
 // A group without entries adds its sentence to a plain read, and nothing else changes.
 {
-  const sentence = "Nothing shared yet. Only the user can share notes with this group. If you find something that its other projects should know, say so in the chat.";
+  const sentence = "Nothing shared yet. Only the user can share notes with this group. It's for stable facts that agents in all its projects need: how the projects relate, where things live, traps they share. If you find one, say so in the chat. Decisions and work in progress usually belong in the project itself.";
   const after = await answers("shop");
   assert.equal(after.length, before.shop.length);
   for (const [index, input] of queries.entries()) {
@@ -146,7 +146,7 @@ renameSync(`${oldFolder}-kept`, oldFolder);
   const end = without.indexOf("\n\nPass `id`");
   assert.equal(plain, `${without.slice(0, end)}\n\n${part}${without.slice(end)}\n\n${GROUP_RULES}`);
   assert.equal(await text(read, "shop", {}, "parent"), plain, "a subagent reads the same");
-  assert.equal(bytes(GROUP_RULES), 429);
+  assert.equal(bytes(GROUP_RULES), 501);
   assert.equal(bytes(HEADING), 53);
   assert.equal(bytes(read.description), 705);
   assert.equal(bytes(read.input.shape.id.description), 76);

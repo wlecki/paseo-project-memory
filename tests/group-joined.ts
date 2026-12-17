@@ -105,7 +105,7 @@ assert.equal((await call(rpcs.createGroupRpc, { id: ref.groupId, name: ref.name,
   const folder = store.projectFolder(own);
   const today = format.today();
   for (let n = 0; n < 14; n += 1) {
-    await store.addGroupEntry(ref, { kind: "memory", title: `Note ${n}`, description: "d".repeat(150), type: "context", body: "", applies: null });
+    await store.addGroupEntry(ref, { kind: "memory", title: `Note ${n}`, description: "d".repeat(140), type: "context", body: "", applies: null });
   }
   const writeNotes = (count: number) => {
     rmSync(folder, { recursive: true, force: true });
@@ -116,7 +116,7 @@ assert.equal((await call(rpcs.createGroupRpc, { id: ref.groupId, name: ref.name,
   };
   const listed = async () => ((await open("shop")).appendSystemPrompt[1] ?? "").split("\n").filter((line: string) => line.startsWith("- [example-sites/")).length;
   const shown = new Map<string, number>();
-  for (const count of [0, 50, 55, 80]) {
+  for (const count of [0, 52, 55, 80]) {
     writeNotes(count);
     for (const policy of ["careful", "liberal"]) {
       savePolicy = policy;
@@ -127,7 +127,7 @@ assert.equal((await call(rpcs.createGroupRpc, { id: ref.groupId, name: ref.name,
   }
   const some = shown.get("55 careful")!;
   assert(shown.get("0 careful") === 14 && some > 0 && some < 14 && shown.get("80 careful") === 0, `all, some, none: ${JSON.stringify([...shown])}`);
-  assert.notEqual(shown.get("50 careful"), shown.get("50 liberal"), "the policy's own length counts");
+  assert.notEqual(shown.get("52 careful"), shown.get("52 liberal"), "the policy's own length counts");
   savePolicy = "careful";
 
   // Too big to load: the hook adds one line instead, which leaves the group its full size.

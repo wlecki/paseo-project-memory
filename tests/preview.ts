@@ -233,7 +233,7 @@ for (const policy of policies) {
 
   // A group without entries: its sentence, the same in the hook, the preview and the plain read.
   {
-    const sentence = "# Group memory: Example sites\nAbout: Small sites\nNothing shared yet. Only the user can share notes with this group. If you find something that its other projects should know, say so in the chat.";
+    const sentence = "# Group memory: Example sites\nAbout: Small sites\nNothing shared yet. Only the user can share notes with this group. It's for stable facts that agents in all its projects need: how the projects relate, where things live, traps they share. If you find one, say so in the chat. Decisions and work in progress usually belong in the project itself.";
     const plugin = start("careful");
     agents = [session("early", "member_ws")];
     const opened = await plugin.open("early", "member_ws");
@@ -242,7 +242,7 @@ for (const policy of policies) {
     ok(total(preview) === bytes(preview.prompt.join("")), "empty group: the sizes add up");
     ok(preview.entries.every((e: any) => e.reason !== "shared") && preview.leftOut.length === 0, "empty group: no shared entries");
     const tool = await read("careful", "member_ws");
-    const expected = "\nGroup memory: Example sites (shared notes, read only)\nNothing shared yet. Only the user can share notes with this group. If you find something that its other projects should know, say so in the chat.\n\nPass `id`";
+    const expected = "\nGroup memory: Example sites (shared notes, read only)\nNothing shared yet. Only the user can share notes with this group. It's for stable facts that agents in all its projects need: how the projects relate, where things live, traps they share. If you find one, say so in the chat. Decisions and work in progress usually belong in the project itself.\n\nPass `id`";
     ok(preview.toolsText === tool.text && tool.text.includes(expected), "empty group: the tools-only text has the sentence, like the read tool");
     ok((await plugin.preview("outsider_ws")).prompt.length === 1, "empty group: nothing for a project outside it");
     ok(same((await plugin.preview("member_ws")).sessions.map((s: any) => s.state), ["current"]), "empty group: the session is up to date");
