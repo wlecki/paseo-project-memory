@@ -15,7 +15,7 @@ You need Paseo 0.17.5 or newer. Codex agents need Codex 0.121 or newer.
 - **Notes and decisions.** Agents save them as they work. You can edit or delete them in the Memory panel.
 - **Undo.** Each save shows up in the agent's chat with Undo. The panel lists recent changes too.
 - **What agents see.** This tab shows the exact text a new session gets, and what didn't fit.
-- **Groups.** Share notes you pick between projects. Set them up in Settings → Agent Memory → Groups. Only you can change shared notes.
+- **Groups.** Share notes you pick between projects. Set them up in Settings → Agent Memory → Groups. Agents can suggest a note in the chat, but only you can add or change shared notes.
 
 ## Good to know
 
