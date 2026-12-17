@@ -20,7 +20,9 @@ import {
   type watchMemorySubscription,
 } from "../shared/memory";
 import { isMemoryFileId, sortDecisions, sortMemories } from "./format";
-import { loadForSession, sessionBlock } from "./hook";
+import { groupHashOf, loadGroup, loadedGroup } from "./group-load";
+import { watchWorkspaceGroup } from "./group-watch";
+import { loadForSession, sessionPrompt } from "./hook";
 import { contentHash, oldNoteIds, staleStatusIds, unconfirmedStatusIds } from "./prompt";
 import { readText } from "./read";
 import { openSessions } from "./refresh";
@@ -98,13 +100,14 @@ export function makePreviewHandler(settings: MemorySettingsHandle) {
     if (!hookEnabledFor(project.key) || !cwdAllowed(await workspaceDirectory(paseo, workspaceId))) {
       return { ...nothing, leftOutByRollout: true, sessions: [] };
     }
-    const [loaded, policy] = await Promise.all([
+    const [loaded, group, policy] = await Promise.all([
       // The hook skips a session on any error that isn't a refusal, so agents get nothing then.
       loadForSession(project).catch((error: unknown) => (error instanceof Error ? error : new Error(String(error)))),
+      loadGroup(paseo, project),
       readSavePolicy(settings),
     ]);
-    const hash = loaded instanceof Error ? null : contentHash(loaded);
-    const sessions = await openSessions(paseo, project, hash).catch((error: unknown) => {
+    const hashes = loaded instanceof Error ? null : { project: contentHash(loaded), group: groupHashOf(group) };
+    const sessions = await openSessions(paseo, project, hashes).catch((error: unknown) => {
       console.error("[project-memory] listing open sessions failed", error);
       return null;
     });
@@ -112,15 +115,15 @@ export function makePreviewHandler(settings: MemorySettingsHandle) {
       return { ...nothing, leftOutByRollout: false, loadError: loaded.message, sessions };
     }
     const now = new Date();
-    const { text, ...sizes } = sessionBlock(loaded, policy, now);
+    const { parts, ...sizes } = sessionPrompt(loaded, group, policy, now);
     const refused = loaded instanceof MemoryRefusal;
     return {
       projectName: project.name,
       leftOutByRollout: false,
       loadError: refused ? loaded.message : null,
-      prompt: [text],
+      prompt: parts,
       ...sizes,
-      toolsText: refused ? loaded.message : readText(loaded, {}, policy, now),
+      toolsText: refused ? loaded.message : readText(loaded, {}, policy, now, loadedGroup(group)),
       sessions,
     };
   };
@@ -241,12 +244,13 @@ export async function handleOpenFolder(
   return { path: folder };
 }
 
-/** Pushes "changed" for plugin writes and for hand edits in the project's folder. */
+/** Pushes "changed" for plugin writes and for hand edits in the project's folder and in its group. */
 export function handleWatch(
   { workspaceId }: SubscriptionInput<typeof watchMemorySubscription>,
   { push, signal, paseo }: PluginSubscriptionContext<{ type: "changed" }> & HandlerContext,
 ): void {
   const notify = () => void push({ type: "changed" }).catch(() => undefined);
+  watchWorkspaceGroup(paseo, workspaceId, signal, notify);
   void (async () => {
     const project = await resolveProject(paseo, workspaceId);
     if (signal.aborted) return;

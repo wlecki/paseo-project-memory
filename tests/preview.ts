@@ -67,7 +67,7 @@ const paseo: any = {
     const project = projects[id.split("_")[0]] ?? { name: "Not in the project list" };
     return { projectId: id.split("_")[0], projectCustomName: null, projectDisplayName: project.name, projectRootPath: "/work/shop", workspaceDirectory: "/work/shop" };
   } }) },
-  projects: { list: async () => ({ projects: Object.entries(projects).map(([projectId, { key }]) => ({ projectId, projectKey: key })) }) },
+  projects: { list: async () => ({ projects: Object.entries(projects).map(([projectId, { key, name }]) => ({ projectId, projectKey: key, projectCustomName: null, projectDisplayName: name, projectRootPath: "/work/shop" })) }) },
   agents: {
     list: async (options: any) => {
       listCalls.push(options);
@@ -217,6 +217,69 @@ for (const policy of policies) {
   plugin.stop();
 }
 
+// --- with a group: both parts, and sessions are up to date only when both match
+{
+  const groups = await import(root + "/server/groups.ts");
+  projects.member = { key: "test:group-member", name: "Member shop" };
+  projects.outsider = { key: "test:group-outsider", name: "Outsider shop" };
+  const listed = ["member", ...Object.keys(samples)].map((id) => ({ projectId: id, key: projects[id].key, name: projects[id].name, rootPath: "/work/shop" }));
+  const group = await groups.createGroup({ id: "example-sites", name: "Example sites", about: "Small sites", projectIds: listed.map((p) => p.projectId) }, listed);
+  const ref = groups.groupRefOf(group);
+  const draft = (title: string, extra: any = {}) => ({ kind: "memory", type: "gotcha", title, description: "d".repeat(150), body: "", applies: null, ...extra });
+  const member = { key: projects.member.key, name: projects.member.name };
+  await store.saveDecision(member, user, { title: "The project's d1" });
+  await store.addGroupEntry(ref, { kind: "decision", title: "The group's d1", why: "shared", details: null, applies: "new sites" });
+  const session = (id: string, workspaceId: string) => ({ id, workspaceId, title: id, provider: "claude", cwd: "/work/shop", status: "idle" });
+  const total = (preview: any) => preview.entries.reduce((sum: number, e: any) => sum + e.bytes, preview.fixedBytes);
+
+  for (const policy of policies) {
+    const plugin = start(policy);
+    const opened = await plugin.open(`group-${policy}`, "member_ws");
+    const preview = await plugin.preview("member_ws");
+    ok(preview.prompt.length === 2 && same(preview.prompt, opened.appendSystemPrompt), `group, ${policy}: both parts are what the hook adds`);
+    ok(total(preview) === bytes(preview.prompt.join("")), `group, ${policy}: the total covers both parts`);
+    ok(same(preview.entries.map((e: any) => [e.id, e.reason]), [["d1", "decision"], ["example-sites/d1", "shared"]]), `group, ${policy}: project and group entries have their own ids`);
+    const tool = await read(policy, "member_ws");
+    ok(preview.toolsText === tool.text && tool.text.includes("Group memory: Example sites") && tool.text.includes("[example-sites/d1]"), `group, ${policy}: the tools-only text has the group, like the read tool`);
+    const outside = await plugin.preview("outsider_ws");
+    ok(outside.toolsText === (await read(policy, "outsider_ws")).text && !outside.toolsText.includes("Group memory"), `group, ${policy}: the tools-only text of a project outside it`);
+    ok(outside.prompt.length === 1, `group, ${policy}: nothing for a project outside it`);
+    plugin.stop();
+  }
+
+  const plugin = start("careful");
+  const states = async () => Object.fromEntries((await plugin.preview("member_ws")).sessions.map((s: any) => [s.agentId, s.state]));
+  agents = [session("before", "member_ws"), session("after", "member_ws")];
+  await plugin.open("before", "member_ws");
+  for (let n = 1; n <= 20; n++) await store.addGroupEntry(ref, draft(`Shared ${n}`));
+  await plugin.open("after", "member_ws");
+  ok(same(await states(), { before: "outdated", after: "current" }), "group change: the older session is out of date");
+  const before = refresh.sessionHash("after");
+  await store.saveMemory(member, user, { title: "Own note", description: "x", type: "context" });
+  refresh.markFresh("after", before, await refresh.currentHash(member));
+  ok((await states()).after === "current", "an own save leaves both hashes matching");
+  await plugin.open("before", "member_ws", { reason: "refresh" });
+  ok((await states()).before === "unknown", "refresh: unknown when only the group's hash was different");
+
+  const preview = await plugin.preview("member_ws");
+  ok(preview.leftOut.length > 0 && preview.leftOut.every((e: any) => e.id.startsWith("example-sites/")) && preview.entries.filter((e: any) => e.reason === "shared").length + preview.leftOut.length === 21, "what the group left out is listed");
+  for (const name of Object.keys(samples)) {
+    const opened = await plugin.open(`group-${name}`, `${name}_ws`);
+    const got = await plugin.preview(`${name}_ws`);
+    ok(same(got.prompt, opened.appendSystemPrompt) && total(got) === bytes(got.prompt.join("")) && bytes(got.prompt.join("\n\n")) <= shared.INJECT_BUDGET_BYTES, `${name}, with a full group: same as the hook, within the budget`);
+  }
+
+  // The group can't load: one line, and the project's part as usual.
+  writeFileSync(`${store.groupFolder("example-sites")}/decisions.md`, "x".repeat(300 * 1024));
+  const opened = await plugin.open("no-group", "member_ws");
+  const failed = await plugin.preview("member_ws");
+  ok(same(failed.prompt, opened.appendSystemPrompt) && failed.prompt[0] === preview.prompt[0] && failed.prompt[1].startsWith("Group memory couldn't load"), "group can't load: the preview has the line agents get");
+  ok(failed.toolsText === (await read("careful", "member_ws")).text && failed.toolsText.includes("Group memory couldn't load"), "group can't load: the tools-only text says so too");
+  ok(failed.loadError === null && total(failed) === bytes(failed.prompt.join("")), "group can't load: the project loaded, and the sizes add up");
+  plugin.stop();
+  agents = [];
+}
+
 // --- labels and sizes in the panel
 {
   const format = await import(root + "/client/format.ts");
@@ -258,6 +321,7 @@ for (const kind of ["key", "folder", "listed"]) {
   const result = spawnSync(process.execPath, [path.join(import.meta.dir, "preview-rollout-case.ts"), kind], { encoding: "utf8" });
   let got: any = null;
   try { got = JSON.parse(result.stdout.trim().split("\n").pop() ?? ""); } catch { console.log(result.stdout + result.stderr); }
+  ok(same(got?.fit, kind === "listed" ? { shown: 0, total: 0 } : null), `rollout, ${kind}: the group's fit is only there when agents get a prompt`);
   if (kind === "listed") ok(got?.preview.leftOutByRollout === false && same(got.preview.prompt, got.hook) && got.hook.length === 1, "rollout: a listed project has a normal preview");
   else ok(got?.preview.leftOutByRollout === true && got.hook === null && same(got.preview.prompt, []) && got.preview.toolsText === "", `rollout, ${kind} not listed: no memory, in the hook and the preview`);
 }

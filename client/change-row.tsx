@@ -16,7 +16,11 @@ import {
   updateDecisionRpc,
   updateMemoryRpc,
 } from "../shared/memory";
+import { getWorkspaceGroupRpc } from "../shared/groups";
+import { EntryDialogs, useEntryDialogs } from "./entry-dialog";
 import { changeLabel, errorMessage, oneLine } from "./format";
+import { noGroupText, rowCanShare, rowEntry } from "./group-format";
+import { GroupBoundary } from "./panel-ui";
 
 type Theme = PluginTimelineItemProps["theme"];
 
@@ -160,6 +164,8 @@ export function ChangeRow({ theme, layout, item }: PluginTimelineItemProps<Timel
   const getMemory = useRpc(getMemoryRpc);
   const updateMemory = useRpc(updateMemoryRpc);
   const updateDecision = useRpc(updateDecisionRpc);
+  const getGroup = useRpc(getWorkspaceGroupRpc);
+  const dialogs = useEntryDialogs();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -210,6 +216,25 @@ export function ChangeRow({ theme, layout, item }: PluginTimelineItemProps<Timel
         }
         setDraft({ kind: "decision", title: entry.title, summary: entry.why ?? "", body: entry.details ?? "" });
       }
+    } catch (error) {
+      toast.error(errorMessage(error, "Could not load the entry."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** The row can be old, so look again what the entry says and whether the project is in a group. */
+  async function startShare() {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const { workspaceId } = data;
+      const [snapshot, state] = await Promise.all([getMemory({ workspaceId }), getGroup({ workspaceId })]);
+      const item = rowEntry(data.kind, data.entryId, snapshot);
+      if (typeof item === "string") setNotice(item);
+      else if (state.status !== "member") setNotice(noGroupText(state));
+      else if (state.notes.status === "failed") setNotice(`Could not load the group's notes: ${state.notes.reason}`);
+      else dialogs.open({ mode: "share", group: state.group, item });
     } catch (error) {
       toast.error(errorMessage(error, "Could not load the entry."));
     } finally {
@@ -359,11 +384,31 @@ export function ChangeRow({ theme, layout, item }: PluginTimelineItemProps<Timel
                     onPress={() => void startEdit()}
                   />
                 ) : null}
+                {rowCanShare(data) ? (
+                  <RowButton
+                    styles={styles}
+                    theme={theme}
+                    icon="Share2"
+                    label="Share with group"
+                    accessibilityLabel={`Share ${data.entryId} with the group`}
+                    disabled={busy}
+                    onPress={() => void startShare()}
+                  />
+                ) : null}
               </View>
             )}
           </>
         )}
       </View>
+      <GroupBoundary fallback={() => <Text style={styles.muted}>Could not show the dialog.</Text>}>
+        <EntryDialogs
+          workspaceId={data.workspaceId}
+          theme={theme}
+          compact={layout.compact}
+          dialogs={dialogs}
+          onChanged={() => undefined}
+        />
+      </GroupBoundary>
     </View>
   );
 }

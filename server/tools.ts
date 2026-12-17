@@ -1,3 +1,4 @@
+import type { PaseoApi } from "@getpaseo/client";
 import { defineAgentTool, type AgentToolContext } from "@getpaseo/plugin/server";
 import { z } from "zod";
 import {
@@ -7,8 +8,6 @@ import {
   INJECT_BUDGET_BYTES,
   MEMORY_BODY_MAX,
   MEMORY_DESCRIPTION_MAX,
-  MEMORY_ID_MAX,
-  MEMORY_ID_PATTERN,
   MEMORY_TITLE_MAX,
   TIMELINE_KIND,
   TIMELINE_VERSION,
@@ -19,15 +18,21 @@ import {
   type MemoryEntry,
   type TimelineRowData,
 } from "../shared/memory";
+import { groupEntryRef } from "../shared/groups";
 import { oneLine, type MemoryDoc } from "./format";
+import { loadGroupOf, type LoadedGroup } from "./group-load";
+import { groupEntryText } from "./group-render";
+import { GROUP_LOAD_FAILED } from "./group-text";
+import { groupFor } from "./groups";
 import { resolveProject } from "./project";
-import { decisionLine, isPlainRead, memoryLine, readText } from "./read";
+import { decisionLine, foundInGroup, isPlainRead, memoryLine, readText, readsGroup } from "./read";
 import { POLICY } from "./prompt";
-import { linkContext, linkedFrom, missingLinks } from "./links";
-import { looksLikeLabel } from "./similar";
+import { findInGroup, linkContext, linkedFrom, linkedFromContext, linksToGroup, missingLinks } from "./links";
+import { findSimilar, looksLikeLabel } from "./similar";
 import type { SavePolicy } from "../shared/settings";
 import { markFresh } from "./refresh";
 import { readSavePolicy, type MemorySettingsHandle } from "./settings";
+import { countFound, countOpened } from "./usage";
 import {
   MemoryRefusal,
   blockBytes,
@@ -69,6 +74,26 @@ async function projectFor(context: AgentToolContext): Promise<ProjectRef> {
   const workspaceId = context.agent.workspaceId;
   if (!workspaceId) throw new MemoryRefusal("This agent is not in a Paseo workspace, so it has no project memory.");
   return resolveProject(context.paseo, workspaceId);
+}
+
+/** Longer than any real id, so a wrong id gets a useful answer instead of a schema error. */
+const ID_INPUT_MAX = 90;
+
+/**
+ * Checks the ids an agent wants to change, before any lookup. An id with a "/" is refused by its
+ * shape alone, so the answer never tells whether that group or entry exists.
+ */
+function checkIds(field: string, ids: string[], schema: typeof memoryId): void {
+  if (ids.some((id) => id.includes("/"))) {
+    throw new MemoryRefusal(
+      'Nothing was changed: an id with a "/" is a group entry, and only the user can change those. ' +
+        "Tell the user in the chat what should change.",
+    );
+  }
+  const invalid = ids.find((id) => !schema.safeParse(id).success);
+  if (invalid !== undefined) {
+    throw new MemoryRefusal(`${field}: "${invalid}" is not a valid id. Read the index for current ids.`);
+  }
 }
 
 function fullMemory(memory: MemoryEntry): string {
@@ -116,20 +141,51 @@ function refusal(error: unknown) {
   throw error;
 }
 
+/** Answers a read of one id. With a "/" it only looks in the project's own group, otherwise only in the project. */
+async function readEntry(paseo: PaseoApi, project: ProjectRef, doc: MemoryDoc, id: string) {
+  const missing = `No memory or decision "${id}" in this project.`;
+  const notFound = { isError: true, text: `${missing} Call project_memory_read without arguments for the index.` };
+  if (id.includes("/")) {
+    const group = await loadGroupOf(paseo, project);
+    const item = findInGroup(group, id);
+    if (group && item) {
+      countOpened(group.id, item.entry.id);
+      const text = groupEntryText({ groupId: group.id, name: group.name }, item);
+      return { text: [text, ...linkedFromContext(doc, id)].join("\n") };
+    }
+    // Every id with a "/" gets this line, so it doesn't tell whether this one exists.
+    return group && !group.doc ? { ...notFound, text: `${notFound.text}\n${GROUP_LOAD_FAILED}` } : notFound;
+  }
+  const decision = kindOfId(id) === "decision" ? findDecision(doc, id) : undefined;
+  const memory = decision ? undefined : findMemory(doc, id);
+  if (decision || memory) {
+    const group = linksToGroup(decision ? decision.details : memory!.body) ? await loadGroupOf(paseo, project) : null;
+    return { text: [decision ? fullDecision(decision) : fullMemory(memory!), ...linkContext(doc, id, group)].join("\n") };
+  }
+  const group = await loadGroupOf(paseo, project);
+  const ref = group && groupEntryRef(group.id, id);
+  return ref && findInGroup(group, ref) ? { isError: true, text: `${missing} The group has ${ref}.` } : notFound;
+}
+
 /** The read tool. Without settings (tests), the policy text falls back to careful. */
 export function makeReadTool(settings: MemorySettingsHandle | null) {
   return defineAgentTool({
     name: "project_memory_read",
-    title: "Read project memory",
+    title: "Read memory",
     description:
       "Read this Paseo project's memory: topic memories (context, status, gotcha) and decisions. " +
+      "If the user put this project in a group, it also returns the group's shared notes, with ids like team/d1. " +
       "If your instructions contain a \"Project memory\" block, it already lists the index and the " +
       "newest decisions with their reasons. If they don't, call this before you start work in the project. " +
       "Without arguments this returns the full index and the active decisions with reasons. " +
       "Pass `id` for one memory's full body or one decision's details, with the entries it links to and the ones that link to it, `query` to search by " +
       "keywords, `type` to list one memory type, and `include_superseded` for replaced decisions.",
     input: z.object({
-      id: z.string().max(MEMORY_ID_MAX).optional().describe("A memory id (kebab-case) or decision id (d3)"),
+      id: z
+        .string()
+        .max(ID_INPUT_MAX)
+        .optional()
+        .describe("A memory id (kebab-case), a decision id (d3) or a group entry's id (team/d1)"),
       query: z.string().max(200).optional().describe("Only entries that contain all of these words"),
       type: memoryType.optional().describe("Only memories of this type (no decisions)"),
       include_superseded: z.boolean().default(false).describe("Also list decisions that were replaced"),
@@ -138,18 +194,12 @@ export function makeReadTool(settings: MemorySettingsHandle | null) {
       try {
         const project = await projectFor(context);
         const doc = await loadDoc(project);
-        const now = new Date();
-        if (input.id) {
-          const id = input.id.trim();
-          const decision = kindOfId(id) === "decision" ? findDecision(doc, id) : undefined;
-          if (decision) return { text: [fullDecision(decision), ...linkContext(doc, id)].join("\n") };
-          const memory = findMemory(doc, id);
-          if (memory) return { text: [fullMemory(memory), ...linkContext(doc, id)].join("\n") };
-          return { isError: true, text: `No memory or decision "${id}" in this project. Call project_memory_read without arguments for the index.` };
-        }
+        if (input.id) return await readEntry(context.paseo, project, doc, input.id.trim());
         // Agents without the block (ACP providers) get the save policy here.
         const policy = isPlainRead(input) && settings ? await readSavePolicy(settings) : "careful";
-        return { text: readText(doc, input, policy, now) };
+        const group = readsGroup(input) ? await loadGroupOf(context.paseo, project) : null;
+        if (group) countFound(group.id, foundInGroup(group, input));
+        return { text: readText(doc, input, policy, new Date(), group) };
       } catch (error) {
         return refusal(error);
       }
@@ -236,7 +286,9 @@ function makeSaveTool(policy: SavePolicy) {
         .describe(
           `At most ${MEMORY_BODY_MAX} characters. Only what doesn't fit in the description. Leave it out for a one-line fact.`,
         ),
-      updates: memoryId
+      updates: z
+        .string()
+        .max(ID_INPUT_MAX)
         .optional()
         .describe("Id of the memory or decision to change instead of adding one (omitted fields stay as they are)"),
       why: z
@@ -250,7 +302,7 @@ function makeSaveTool(policy: SavePolicy) {
         .string()
         .optional()
         .describe(`Decision: optional longer notes, at most ${DECISION_DETAILS_MAX} characters, read on demand`),
-      supersedes: z.array(decisionId).max(20).optional().describe("Decision: ids of decisions this one replaces"),
+      supersedes: z.array(z.string().max(ID_INPUT_MAX)).max(20).optional().describe("Decision: ids of decisions this one replaces"),
       date: z
         .string()
         .max(10)
@@ -266,10 +318,14 @@ function makeSaveTool(policy: SavePolicy) {
         // The rule answer is only advice, so subagents get it too.
         if (input.kind === "rule") return { text: RULE_ANSWER };
         requireTopLevel(context);
+        // Check this first: an agent that tries to change a group entry should hear that, not a field error.
+        checkIds("updates", input.updates === undefined ? [] : [input.updates], memoryId);
+        checkIds("supersedes", input.supersedes ?? [], decisionId);
         checkFields(input, input.kind);
         const project = await projectFor(context);
         const actor = actorFor(context.agent);
-        const target = { workspaceId: context.agent.workspaceId! };
+        const inGroup = (await groupFor(project)).status === "member";
+        const target = { workspaceId: context.agent.workspaceId!, inGroup };
         let result: MutationResult;
         if (input.kind === "memory") {
           if (input.updates && input.new) throw new MemoryRefusal("Pass either `updates` or `new`, not both.");
@@ -319,7 +375,7 @@ function makeSaveTool(policy: SavePolicy) {
         }
         if (result.row) publishRow(context, context.agent.id, result.row);
         markFresh(context.agent.id, result.hashBefore, result.hashAfter);
-        const text = savedMessage(result, input);
+        const text = savedMessage(result, input, await groupForHints(context.paseo, project, result, input));
         if (result.undoSaved === false) {
           return { text: text + "\nSaved, but its undo record couldn't be written, so this change can't be undone. Tell the user." };
         }
@@ -352,16 +408,56 @@ function memoryHints(result: MutationResult, input: SaveInput): string[] {
   return hints;
 }
 
-function linkHint(doc: MemoryDoc, text: string | null): string[] {
-  const missing = missingLinks(doc, text);
+function linkHint(doc: MemoryDoc, text: string | null, group: LoadedGroup | null): string[] {
+  const missing = missingLinks(doc, text, group);
   if (!missing.length) return [];
   return [`Hint: these links point to nothing in this project: ${missing.map((id) => `[[${id}]]`).join(", ")}. Use ids from the index.`];
 }
 
-type SaveInput = { description?: string; body?: string; details?: string };
+type SaveInput = { title?: string; description?: string; why?: string; body?: string; details?: string };
+
+/** True when the call set text that is compared with the group. A status note is about this project's own work. */
+function comparesWithGroup(result: MutationResult, input: SaveInput): boolean {
+  if (!result.change || result.memory?.type === "status") return false;
+  return [input.title, input.description, input.why].some((value) => value !== undefined);
+}
+
+/** The project's group when a hint needs it, else null. It never fails: the entry is already saved. */
+async function groupForHints(
+  paseo: PaseoApi,
+  project: ProjectRef,
+  result: MutationResult,
+  input: SaveInput,
+): Promise<LoadedGroup | null> {
+  if (!result.change) return null;
+  return comparesWithGroup(result, input) || linksToGroup(input.body ?? input.details) ? loadGroupOf(paseo, project) : null;
+}
+
+/** Names the group entry most like the saved one, of either kind: a note can repeat a decision. */
+function similarHint(result: MutationResult, input: SaveInput, group: LoadedGroup | null): string[] {
+  if (!group?.doc || !comparesWithGroup(result, input)) return [];
+  const textOf = (entry: MemoryEntry | DecisionEntry) =>
+    `${entry.title} ${("description" in entry ? entry.description : entry.why) ?? ""}`;
+  const saved = (result.memory ?? result.decision)!;
+  const [similar] = findSimilar(
+    textOf(saved),
+    saved.title,
+    [...group.doc.memories, ...group.doc.decisions].map((entry) => ({
+      id: groupEntryRef(group.id, entry.id),
+      title: entry.title,
+      words: textOf(entry),
+      text: entry.title,
+    })),
+  );
+  if (!similar) return [];
+  return [
+    `Hint: the group already has [${similar.id}] ${similar.text}. If this project just follows it, remove this entry. ` +
+      "If it differs here, say how in the text.",
+  ];
+}
 
 /** The missing-link hint only shows when the call sets the text that holds the links. */
-function savedMessage(result: MutationResult, input: SaveInput): string {
+function savedMessage(result: MutationResult, input: SaveInput, group: LoadedGroup | null): string {
   const { change, memory, decision, doc } = result;
   if (memory) {
     const added = result.undoSaved === false ? "Added" : "Saved";
@@ -369,17 +465,19 @@ function savedMessage(result: MutationResult, input: SaveInput): string {
     const lines = [`${verb} memory ${memory.id} (${memory.type}). ${budgetLine(doc)}`, memoryLine(memory, new Date())];
     if (result.titleChanged) lines.push(`The id stays ${memory.id}. If the topic changed, remove it and save a new memory.`);
     if (change) lines.push(...memoryHints(result, input));
-    if (change && input.body !== undefined) lines.push(...linkHint(doc, memory.body));
+    if (change && input.body !== undefined) lines.push(...linkHint(doc, memory.body, group));
+    lines.push(...similarHint(result, input, group));
     return lines.join("\n");
   }
   if (decision) {
     if (!change) return `Nothing changed in decision ${decision.id}.\n${decisionLine(decision)}`;
-    const links = input.details !== undefined ? linkHint(doc, decision.details) : [];
+    const links = input.details !== undefined ? linkHint(doc, decision.details, group) : [];
+    const hints = [...links, ...similarHint(result, input, group)];
     if (change.action === "update") {
-      return [`Updated decision ${decision.id}. ${budgetLine(doc)}`, decisionLine(decision), ...links].join("\n");
+      return [`Updated decision ${decision.id}. ${budgetLine(doc)}`, decisionLine(decision), ...hints].join("\n");
     }
     const replaced = decision.supersedes.length ? `, superseding ${decision.supersedes.join(", ")}` : "";
-    return [`Recorded decision ${decision.id}${replaced}. ${budgetLine(doc)}`, decisionLine(decision), ...links].join("\n");
+    return [`Recorded decision ${decision.id}${replaced}. ${budgetLine(doc)}`, decisionLine(decision), ...hints].join("\n");
   }
   return "Nothing changed.";
 }
@@ -394,11 +492,12 @@ export const removeMemoryTool = defineAgentTool({
     `${DECISION_CHANGE_HINT} ` +
     "Removing a decision makes the decisions it superseded active again.",
   input: z.object({
-    id: z.string().max(MEMORY_ID_MAX).regex(MEMORY_ID_PATTERN).describe("Memory id (kebab-case) or decision id (d3)"),
+    id: z.string().max(ID_INPUT_MAX).describe("Memory id (kebab-case) or decision id (d3)"),
   }),
   async execute({ id }, context) {
     try {
       requireTopLevel(context);
+      checkIds("id", [id], memoryId);
       const project = await projectFor(context);
       const kind = kindOfId(id);
       const result = await removeEntry(project, actorFor(context.agent), kind, id, {

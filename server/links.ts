@@ -1,19 +1,31 @@
 /**
  * `[[id]]` links in memory bodies and decision details. Nothing is stored: links are parsed
- * from the text whenever they're needed.
+ * from the text whenever they're needed. A project's text can also link to an entry of its own
+ * group, as `[[group/id]]`. Links in a group's text are never followed.
  */
 import { DECISION_ID_PATTERN, MEMORY_ID_PATTERN, type DecisionEntry, type MemoryEntry } from "../shared/memory";
-import type { MemoryDoc } from "./format";
+import { parseGroupEntryRef } from "../shared/groups";
+import { appliesMark, type MemoryDoc } from "./format";
+import type { LoadedGroup } from "./group-load";
 
 /** At most this many links and backlinks in a read result. */
 export const MAX_LINKS = 5;
 
-// Only memory and decision ids count, so shell tests (`[[ -f x ]]`, `[[:space:]]`) and TOML
+// Only memory, decision and group entry ids count, so shell tests (`[[ -f x ]]`, `[[:space:]]`) and TOML
 // tables with a dot (`[[tool.mypy.overrides]]`) aren't links.
-const LINK = /\[\[([^\[\]\n]{1,80})\]\]/g;
+export const LINK = /\[\[([^\[\]\n]{1,80})\]\]/g;
+
+function isGroupRef(text: string): boolean {
+  return parseGroupEntryRef(text) !== null;
+}
+
+/** True when a project's text links to a group entry, so its links need the group. */
+export function linksToGroup(text: string | null | undefined): boolean {
+  return linksIn(text).some(isGroupRef);
+}
 
 function isId(text: string): boolean {
-  return MEMORY_ID_PATTERN.test(text) || DECISION_ID_PATTERN.test(text);
+  return MEMORY_ID_PATTERN.test(text) || DECISION_ID_PATTERN.test(text) || isGroupRef(text);
 }
 
 /** Link targets in a text, in order, without repeats. */
@@ -39,14 +51,20 @@ function find(doc: MemoryDoc, id: string): Entry | undefined {
   return decision ? { kind: "decision", entry: decision } : undefined;
 }
 
-function line(item: Entry): string {
+/** The entry a `group/id` reference names, only when that's the project's own group. */
+export function findInGroup(group: LoadedGroup | null, ref: string): Entry | undefined {
+  const parsed = parseGroupEntryRef(ref);
+  return parsed && group?.doc && parsed.groupId === group.id ? find(group.doc, parsed.entryId) : undefined;
+}
+
+function line(item: Entry, ref = item.entry.id): string {
   if (item.kind === "memory") {
-    const { id, title, description } = item.entry;
-    return `- [${id}] ${title}${description ? `: ${description}` : ""}`;
+    const { title, description } = item.entry;
+    return `- [${ref}] ${title}${description ? `: ${description}` : ""}${appliesMark(item.entry)}`;
   }
-  const { id, title, why, supersededBy } = item.entry;
+  const { title, why, supersededBy } = item.entry;
   const replaced = supersededBy ? ` (superseded by ${supersededBy})` : "";
-  return `- [${id}] ${title}${why ? ` (why: ${why})` : ""}${replaced}`;
+  return `- [${ref}] ${title}${why ? ` (why: ${why})` : ""}${appliesMark(item.entry)}${replaced}`;
 }
 
 /** Ids of entries whose body or details link to `id`. */
@@ -58,9 +76,13 @@ export function linkedFrom(doc: MemoryDoc, id: string): string[] {
   return all.filter((item) => item.entry.id !== id && linksIn(textOf(item)).includes(id)).map((item) => item.entry.id);
 }
 
-/** Link targets in a text that aren't in the project. */
-export function missingLinks(doc: MemoryDoc, text: string | null | undefined): string[] {
-  return linksIn(text).filter((id) => !find(doc, id));
+/** Link targets in a project's text that aren't in the project or its own group. */
+export function missingLinks(doc: MemoryDoc, text: string | null | undefined, group: LoadedGroup | null = null): string[] {
+  return linksIn(text).filter((id) => {
+    // Nobody can tell whether it's missing while the group can't be loaded.
+    if (group && !group.doc && parseGroupEntryRef(id)?.groupId === group.id) return false;
+    return !find(doc, id) && !findInGroup(group, id);
+  });
 }
 
 function capped(heading: string, items: string[]): string[] {
@@ -70,15 +92,19 @@ function capped(heading: string, items: string[]): string[] {
 }
 
 /** "Links:" and "Linked from:" sections for a read result, empty when there are none. */
-export function linkContext(doc: MemoryDoc, id: string): string[] {
+export function linkContext(doc: MemoryDoc, id: string, group: LoadedGroup | null = null): string[] {
   const self = find(doc, id);
   if (!self) return [];
   const targets = linksIn(textOf(self))
     .filter((target) => target !== id)
     .map((target) => {
-      const item = find(doc, target);
-      return item ? line(item) : `- [${target}] (missing)`;
+      const item = find(doc, target) ?? findInGroup(group, target);
+      return item ? line(item, target) : `- [${target}] (missing)`;
     });
-  const sources = linkedFrom(doc, id).map((source) => line(find(doc, source)!));
-  return [...capped("Links:", targets), ...capped("Linked from:", sources)];
+  return [...capped("Links:", targets), ...linkedFromContext(doc, id)];
+}
+
+/** Only "Linked from:", for a group entry: the project's entries that link to `group/id`. */
+export function linkedFromContext(doc: MemoryDoc, id: string): string[] {
+  return capped("Linked from:", linkedFrom(doc, id).map((source) => line(find(doc, source)!)));
 }

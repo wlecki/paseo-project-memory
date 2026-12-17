@@ -52,10 +52,10 @@ export const MEMORY_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export const MEMORY_ID_MAX = 60;
 export const CHANGE_ID_PATTERN = /^chg_[a-z0-9]{6,40}$/;
 
-const workspaceId = z.string().regex(WORKSPACE_ID_PATTERN);
+export const workspaceId = z.string().regex(WORKSPACE_ID_PATTERN);
 export const decisionId = z.string().regex(DECISION_ID_PATTERN);
 export const memoryId = z.string().max(MEMORY_ID_MAX).regex(MEMORY_ID_PATTERN);
-const changeId = z.string().regex(CHANGE_ID_PATTERN);
+export const changeId = z.string().regex(CHANGE_ID_PATTERN);
 
 export const memoryType = z.enum(["context", "status", "gotcha"]);
 export type MemoryType = z.infer<typeof memoryType>;
@@ -74,6 +74,11 @@ export const memoryEntry = z.object({
   created: z.string(),
   /** Agent label like 'claude agent "Fix login"', or "user". */
   by: z.string().nullable(),
+  /**
+   * Group entries only: where it applies, when that isn't every project in the group. Absent
+   * otherwise, never null, and last: Undo compares entries as JSON with the ones in older logs.
+   */
+  applies: z.string().optional(),
 });
 export type MemoryEntry = z.infer<typeof memoryEntry>;
 
@@ -88,6 +93,8 @@ export const decisionEntry = z.object({
   supersedes: z.array(decisionId),
   /** Set when a newer decision replaced this one. Inactive when set. */
   supersededBy: decisionId.nullable(),
+  /** Group entries only, same rules as in memoryEntry. */
+  applies: z.string().optional(),
 });
 export type DecisionEntry = z.infer<typeof decisionEntry>;
 
@@ -158,12 +165,14 @@ export const blockReason = z.enum([
   "decision-why-dropped",
   /** An older decision, title only. */
   "decision-title",
+  /** A line in the group section. Its id has the group: example-sites/d1. */
+  "shared",
 ]);
 export type BlockReason = z.infer<typeof blockReason>;
 
 const leftOutEntry = z.object({
   kind: entryKind,
-  /** A memory id or a decision id, depending on `kind`. */
+  /** A memory id or a decision id, depending on `kind`. For a group entry the full example-sites/d1. */
   id: z.string(),
 });
 export type LeftOutEntry = z.infer<typeof leftOutEntry>;
@@ -199,7 +208,7 @@ export const memoryPreview = z.object({
   loadError: z.string().nullable(),
   /** The texts a new session gets in its system prompt, one per part. */
   prompt: z.array(z.string()),
-  /** Entries in the prompt, in order. Their bytes plus `fixedBytes` are the prompt's UTF-8 size. */
+  /** Entries in the prompt, in order. Their bytes plus `fixedBytes` are the UTF-8 size of all parts. */
   entries: z.array(blockEntry),
   fixedBytes: z.number(),
   /** Entries left out of the prompt for space. */
@@ -297,6 +306,11 @@ export const timelineRowData = z.object({
   replaced: z.array(z.string()),
   projectName: z.string(),
   undoSaved: z.boolean().optional(),
+  /**
+   * True when the project was in a group at the time of the save, so the row can offer to share the
+   * entry. It never says which group. Absent otherwise, as in rows from before groups.
+   */
+  canShare: z.boolean().optional(),
   undone: z.boolean(),
 });
 export type TimelineRowData = z.infer<typeof timelineRowData>;

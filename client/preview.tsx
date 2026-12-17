@@ -176,8 +176,8 @@ function PreviewContent({ theme, styles, own, preview }: Shared & { preview: Mem
             <TextBox key={index} {...shared} text={text} />
           ))}
           <EntrySizes {...shared} preview={preview} />
-          {/* With a load error every entry is missing, so "Nothing." would be wrong. */}
-          {preview.loadError === null ? <LeftOut {...shared} entries={preview.leftOut} /> : null}
+          {/* With a load error every project entry is missing, so "Nothing." would be wrong. */}
+          {preview.loadError === null || preview.leftOut.length > 0 ? <LeftOut {...shared} entries={preview.leftOut} /> : null}
           <ToolsText {...shared} theme={theme} text={preview.toolsText} />
         </>
       ) : (

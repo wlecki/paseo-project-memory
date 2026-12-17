@@ -85,6 +85,7 @@ export const BLOCK_REASONS: Record<BlockReason, string> = {
   decision: "newest decision",
   "decision-why-dropped": "reason left out for space",
   "decision-title": "older decision, title only",
+  shared: "shared note",
 };
 
 /** What an open session has, in the preview. */

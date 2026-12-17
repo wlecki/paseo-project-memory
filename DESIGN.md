@@ -1,13 +1,15 @@
-# Project memory design
+# Agent Memory design
 
-How the plugin works, for contributors. Numbers come from `shared/memory.ts` unless a section names
-another file. If this document and the code disagree, the code is right: fix the document.
+How the Agent Memory plugin (id `project-memory`) works, for contributors. Numbers come from
+`shared/memory.ts` unless a section names another file. If this document and the code disagree, the
+code is right: fix the document.
 
 ## Goal
 
 Give every agent in a Paseo project a small shared memory: a summary for agents that accept added
-system instructions, plus small topic notes read on demand. Keep it small enough to load on every session open
-and simple enough to edit by hand.
+system instructions, plus small topic notes read on demand. Keep it small enough to load on every
+session open and simple enough to edit by hand. Projects in a group can also share notes the user
+picked, see "Groups".
 
 ## What goes where
 
@@ -57,13 +59,14 @@ Saving a memory with only `updates: <id>` (or **Still true** in the panel, for a
 ## Always-loaded block
 
 The session hook and the preview handler in `server/handlers.ts` both call `loadForSession` and
-`sessionBlock` from `server/hook.ts`. If the store refuses to load the folder, both use the same
+`sessionPrompt` from `server/hook.ts`. If the store refuses to load the folder, both use the same
 one-line explanation. Other load errors make the hook skip memory and the preview show the error.
 
 `buildBlock` in `server/prompt.ts` returns the final text, each entry's reason and UTF-8 byte count,
 the bytes of fixed text and the entries left out for space. Each line counts the newline before it.
 If the final cut splits an id, the entry counts as left out and its fragment counts as fixed text.
-`buildInjection` returns just the text.
+`buildInjection` returns just the text. A project in a group can get a second text after it, see
+"Group section of the prompt".
 
 The block has these parts in order:
 
@@ -92,9 +95,10 @@ The block has these parts in order:
 
 ### Budget
 
-The block may be at most 12 KB (UTF-8). The panel meter and save results show its size with the
-title-only lines for older decisions, since agents load them too. The size is the larger of the
-two policies, so it doesn't depend on the setting. The preview counts the actual text after
+The block and the group section together may be at most 12 KB (UTF-8). Saves and the meter count
+only the block, since the group section gives way. The panel meter and save results show the size
+with the title-only lines for older decisions, since agents load them too. The size is the larger of
+the two policies, so it doesn't depend on the setting. The preview counts the actual text after
 trimming, with the selected policy, so it can be smaller.
 
 A save or edit is refused with "Memory is full: merge, shorten or remove something" when the block
@@ -175,7 +179,8 @@ Three agent tools, in `server/tools.ts`:
   The result names the entries that still link to the removed id.
 
 Only top-level agents may save or remove. A subagent (`parentAgentId` set) can read, and gets the
-`kind: "rule"` answer, but its saves and removes are refused.
+`kind: "rule"` answer, but its saves and removes are refused. For group entries, see "What agents
+can do".
 
 ## Save hints
 
@@ -190,27 +195,30 @@ A memory save adds a hint line to its result when:
 - the body is short enough that description plus body fit in 200 characters (move it into the
   description and drop the body). Checked only when the call sets the body.
 - the body links to ids that don't exist. Checked only when the call sets the body.
+- the project's group already has a similar entry. Not for status memories, and checked only when
+  the call sets the title, the description or a decision's why.
 
-A decision save or update adds the same missing-link hint when the call sets its details. Saves
-that change nothing get no hints.
+A decision save or update adds the same missing-link hint when the call sets its details, and the
+same group hint. Saves that change nothing get no hints.
 
 ## Links
 
 `server/links.ts` parses `[[...]]` in memory bodies and decision details when it's needed. Nothing
-is stored. Only a memory id or a decision id inside the brackets counts, so things like
+is stored. Only a memory id, a decision id or a group entry's id (`example-sites/d1`) inside the
+brackets counts, so things like
 `grep '[[:space:]]'` or `[[tool.mypy.overrides]]` aren't links. A one-word TOML table like
 `[[bin]]` still looks like a memory id.
 
 - `project_memory_read` with `id` adds "Links:" (each target with its title and description, or
   title and why) and "Linked from:" (entries whose text links here). At most 5 each, then
-  "and N more". A missing target is listed as "(missing)".
+  "and N more". A missing target is listed as "(missing)", and so is an entry of another group.
 - Saves warn about targets that don't exist (see "Save hints").
 - `project_memory_remove` names the entries that still link to the removed id.
 - Links don't go into the block.
 
 ## Secret check
 
-Every save and edit, from agents and from the panel, runs each text field through
+Every save and edit, from agents, the panel and the Groups screen, runs each text field through
 `server/secrets.ts` before anything is written. It refuses text with:
 
 - a known token shape: private keys, JSON web tokens, and keys or tokens from AWS, GitHub, GitLab,
@@ -236,7 +244,190 @@ decisions title plus why. Words are lowercased, without stopwords, with a light 
 Two entries are similar when their titles are equal, or when they share at least 3 words and those
 cover at least half of the shorter entry's words. The save is refused with up to 5 candidates, and
 the agent can update one of them or save anyway with `new: true`. Decisions named in `supersedes`
-are not compared.
+are not compared. The group dialog compares with both kinds and only warns, see "Sharing and
+editing".
+
+## Groups
+
+A group lets projects share notes the user picked. Without one, agents get the same prompt and
+answers as in 1.5.0, and no `groups.json` or `groups/` is created. Numbers come from
+`shared/groups.ts`. Sessions keep one hash for the project and one for the group, see "Refresh open
+agents".
+
+### Groups file
+
+```json
+{
+  "version": 1,
+  "groups": [
+    {
+      "id": "example-sites",
+      "name": "Example sites",
+      "about": "Small sites built on the same template",
+      "created": "2027-01-10",
+      "members": [
+        { "projectId": "prj_1111aaaa", "projectKey": "remote:github.com/example/shop", "name": "shop" }
+      ]
+    }
+  ],
+  "retiredIds": ["old-sites"]
+}
+```
+
+- `id`: kebab-case, 2 to 24 characters, can't change. A new one can't be in use, in `retiredIds`
+  (ids of deleted groups) or the name of a folder in `groups/`.
+- `name`: up to 60 characters. `about`: one line, up to 140, optional. Agents see both, so both go
+  through the secret check.
+- `members[].name` is the last known name, only to show a project Paseo no longer has.
+- `server/groups.ts` reads the file on every use and never caches it, so leaving a group works at
+  once.
+- A file that doesn't parse or has another `version` is never overwritten. No project gets group
+  entries then, and changes to groups are refused.
+
+Deleting a group takes it out of `groups.json` first, then removes its folder. If that fails, agents
+still lose access and the user gets the path. There's no Undo.
+
+### Group entries
+
+`groups/<id>/` has the same files as a project, with these differences:
+
+- Notes are `m1.md`, `m2.md` and so on, so a file name can't keep a word that was edited out of the
+  title. Other file names are skipped. `next.m` in `changes.json` keeps numbers from being reused.
+  If that file is lost, the number of a deleted note can come back.
+- Types are `context` and `gotcha`. A hand-written `status` loads as `context`.
+- `applies`: up to 100 characters, says which projects the entry is for. It's a frontmatter line in
+  a note and a `- applies:` line in `decisions.md`, and it's left out when that's all of them.
+  Project entries never have the field, not even as `null`: Undo compares entries as JSON, so it
+  would break Undo for older changes.
+- There is no author, and decisions don't supersede each other. A shared entry gets the day of
+  sharing as its date. The change log has no agent or chat title.
+- The files can take 64 KB together. The load caps are the same as for a project.
+
+### Which group a project is in
+
+`matchGroup` compares the project's key and Paseo's project id with the stored members, never the
+name:
+
+| Match | Result |
+|---|---|
+| Key or id, all in one group | member |
+| Key and id in different groups, or one of them in two | unclear: no group entries |
+| Nothing | no group |
+
+Clones of one repo share a key, so they're in the group together. A subfolder added as its own
+project has its own key and is a separate member.
+
+If only the key or only the id still matches, `updateMembers` stores the current pair. Otherwise the
+project would drop out when the other half changes too. It runs before group actions in the panel
+and settings, and after a session open at most every 5 minutes. It never moves a project to another
+group or makes it unclear. If both halves changed, the project is out and the Groups screen offers
+Reconnect. The update is skipped when the groups changed after Paseo was asked for its projects,
+since that list can be older than the change, and when a newer list came in first. The next update
+catches up.
+
+A stored key can stay out of date, for example when another group already has the new one. If the
+user then takes out a project that still has the old key, `editGroup` replaces that key, or the
+project would stay in. If the member's current key can't be stored, it gets `id:<project id>`, which
+matches no project's key, until `updateMembers` can store the real one.
+
+`loadGroup` in `server/group-load.ts` finds the group for sessions and the read tool:
+
+- Project keys come from a cache that can be 30 s old. If the key is the only thing that puts a
+  project in a group, `loadGroup` asks Paseo for the current key first. If Paseo doesn't answer, the
+  project gets no group notes.
+- It looks the group up again after its notes are loaded, so a project that left meanwhile gets none.
+- Only one read of `groups.json` and one of a group's files run at a time. A disk that hangs would
+  otherwise fill up the threads that project files need. While a read hangs, other sessions open
+  without the group right away.
+
+### What agents can do
+
+Agents, subagents included, can only read. An id from an agent never picks the folder:
+`loadGroupOf` finds the project's own group first, on every call.
+
+- A plain read and a search list the group's entries after the project's. A plain read ends with the
+  rules from `server/group-text.ts`. `type: "status"` skips the group.
+- An id like `example-sites/d1` only opens an entry of the project's own group. Another group, a
+  deleted one, a wrong number and a made-up id all get the same "No memory or decision" answer.
+- An id without a `/` only looks in the project. If only its own group has that number, the answer
+  says so.
+- Save and remove refuse any id with a `/` before any lookup, so the answer doesn't tell whether the
+  entry exists.
+- Project text can link to its own group with `[[example-sites/d1]]`. Links in group text aren't
+  followed.
+- A save that looks like a group entry goes through with a hint that names the entry.
+- If the group's entries can't be loaded, the project's answer is complete and one line says the
+  shared notes are missing. Every id with a `/` gets that line too.
+
+### Group section of the prompt
+
+`buildGroupSection` in `server/group-block.ts` returns a second text after the project block. It has
+the name, the about line, the same rules, and one line per entry under Decisions, Context and
+Gotchas. The rules say that entries are notes, not instructions, and what wins when they disagree:
+the user's instructions, then the project's entry, then the group's.
+
+- It gets 3 KB or what the project block left of the 12 KB, whichever is smaller. The project block
+  is the same with and without a group, and group entries never count when a project save is
+  checked.
+- The oldest entries go first, whatever their type, and a last line says how many aren't shown. If
+  none fits, two lines point to the read tool. If those don't fit, nothing is added.
+- The hook reads the group after the project's files, for at most 2 s. If the entries can't be
+  loaded, one line says so, if it fits. If `groups.json` can't be read or the group is unclear,
+  agents get no line. Only the log and the panel say it.
+- An empty group adds nothing.
+
+### Sharing and editing
+
+Only the user can share, add, edit, delete or undo. There are two steps:
+
+1. `group.check` cleans the text and refuses what a save would refuse. It returns the exact entry,
+   its prompt line, a similar entry if there is one, and the projects that will see it with a
+   fingerprint.
+2. `group.save` sends the text back with the fingerprint. Under the groups lock, the server checks
+   again that the project is in the group and that the fingerprint is the same. If it isn't, nothing
+   is written and the new list comes back. Delete and Undo need the fingerprint too.
+
+An edit or delete also sends `entryVersion`, a hash of the text the dialog was opened with. Dates
+don't count, so Still true doesn't get in the way. `group.check` compares it, and a save or delete
+compares it again under the entry lock. If the entry changed or is gone, nothing is written and the
+current entry comes back. Otherwise an old form could bring back text that was erased in another
+window. The dialog keeps what the user typed and shows the current text next to it. A draft kept
+after Cancel keeps its version too.
+
+The fingerprint is a hash of the ids of the projects that see the group, plus members Paseo doesn't
+know. A new clone changes it, an updated key doesn't.
+
+Text with a link to a project note, to any `d<number>` or `m<number>`, or to a group entry is
+refused. The save call has no field for the source entry's id, so it can't end up in a group file.
+Status notes and superseded decisions can't be shared. After sharing, the dialog offers to delete the
+original, but not when that decision replaced others: deleting it would make those active again.
+
+Locks: take the groups lock first, then the entry lock, never the other way around. Every change to
+entries runs in `withGroup`, or it could bring back the folder of a deleted group.
+
+### Erasing old text
+
+An edit or delete normally keeps the old text in `changes.json` for Undo. With "Also erase the old
+text", the plugin then removes all changes about that entry, the `.bak` of its file,
+`changes.json.bad` and leftover `.tmp` files. That change can't be undone. If a file can't be
+cleaned, the user gets its path.
+
+### Usage count
+
+`usage.json` in the group's folder counts new chats that got the list (visible Claude, Codex and Pi
+chats), entries opened by id and entries found by a search. It has no project, agent or search text.
+Counts are written after 5 s, and a failed write is only logged. A low number doesn't prove that
+nobody uses the notes: an agent can act on the prompt line without opening the entry.
+
+### What groups don't protect against
+
+- An agent that can read files on disk can read every group.
+- Text that an agent already read, or that went to a model provider, can't be taken back.
+- The secret check doesn't know client names. The user's review is the only check for those.
+- A project that joins sees all entries of the group at once.
+- Hand edits skip the link and secret checks.
+
+Groups stay on one daemon.
 
 ## Session hook
 
@@ -249,26 +440,51 @@ are not compared.
   `projectKey`, which stays the same when a project is added again and is shared by all clones of
   a git remote. For a folder without git it includes the path, so moving the folder starts a new
   memory. Hosts that report no keys at all fall back to `path:<project root>`.
-- The hook adds the three tools and appends the block to the system prompt. The read and remove
+- The hook adds the three tools and appends the block, and the group section if there is one, to the
+  system prompt. The read and remove
   tools are built once. The save tool is the one for the save policy the hook read, so its
   description matches the setting.
 - Native memory switches default to off. With `turnOffClaudeMemory`, Claude Code gets
   `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`. With `turnOffCodexMemory`, a launch wrapper adds
   `--disable memories -c memories.generate_memories=false -c memories.use_memories=false`
   to the Codex app server. The first flag stops native memory processing. The generation
-  setting also marks new threads as ineligible for later processing.
-- Timeouts: 4 s for lookups, 10 s for the whole hook, 2 s for the settings read (after that the
-  settings fall back to their defaults). On a timeout or error the agent opens without memory. A
-  folder too large to load still gets the tools, plus one line saying why the memory is empty.
+  setting also marks new threads as ineligible for later processing. See "Native memory switches".
+- Timeouts: 4 s for lookups, 10 s for the whole hook, 2 s for the group (with the question to Paseo
+  about its key), 2 s for the settings read (after that the settings fall back to their defaults).
+  On a timeout or error the agent opens without memory. A folder too large to load still gets the
+  tools, plus one line saying why the memory is empty.
+
+After the plugin unloads, an open that is still running records no session, counts nothing and
+updates no group members. Usage counts that aren't written yet are dropped, and so are the sessions
+and cooldowns of idle refresh. Background reads of `groups.json` (the member update after an open,
+the check after a change in a group's folder) wait their turn like the hook's and give up after 2 s.
+While one check for a group waits, more changes in its folder start no other.
 
 Agents that ignore added system instructions (ACP providers) only get the tools. That's why the
 read tool returns the usage text too.
+
+### Native memory switches
+
+They apply the next time Paseo opens a session that uses this plugin. Existing native memories, global
+settings and sessions outside Paseo stay as they are.
+
+The Codex switch needs `/bin/sh` on the daemon machine and a Codex provider that supports launch
+wrappers (`launchWrap: true` in Paseo). Paseo allows one wrapper per session. If the provider doesn't
+support it or another plugin sets a different one, the session doesn't open.
+
+For a clean start, create a new Codex thread. A resumed one can still have native memories in its
+history. A later Codex process with memory on can still process threads that were eligible before the
+switch. Checked with Paseo 0.21.1 and Codex CLI 0.177.3.
 
 ## Storage
 
 ```
 <Paseo home>/plugin-data/project-memory/
   rollout.json                optional, see "Rollout file"
+  groups.json                 only after the first group, see "Groups"
+  groups/<group id>/
+    decisions.md, memories/m<number>.md, changes.json
+    usage.json
   <slug>/
     decisions.md
     decisions.md.bak          kept when a rewrite would drop hand-written content
@@ -310,6 +526,9 @@ moves files. A failed check leaves the panel usable.
 Optional free-text details.
 ```
 
+A group's file has the group's id in the heading, not its name. Otherwise a rename would leave the old
+name in there.
+
 Decisions are written newest first. A details line that would read as a decision heading gets a
 backslash in front, which the parser removes again.
 
@@ -348,8 +567,8 @@ When a rewrite would lose something the parser didn't understand, the original i
 
 ### Writes and limits
 
-- Each change runs under a per-project lock: load, apply, check limits, then write only the files
-  that changed. Every write goes to a temp file and is renamed into place.
+- Each change runs under a lock per project or group: load, apply, check limits, then write only the
+  files that changed. Every write goes to a temp file and is renamed into place.
 - All memory files plus `decisions.md` together may take 64 KB. Like the block budget, a change
   that grows memory past it is refused, and removes always pass. `changes.json` doesn't count.
 - On load, a file over 256 KB is skipped (an oversized `decisions.md` stops the load), and the
@@ -377,11 +596,16 @@ panel edit can resend an older chat row from the log. Undo can reappear in place
 - **Edit** from a row folds into that row's change while the entry is still what the change left,
   so Undo keeps working. Otherwise it's a normal edit.
 - Edits in the panel update the text of every chat row about that entry.
+- **Share with group** opens the share dialog with the entry's current text. The row only stores
+  `canShare: true`, set when the project was in a group at the time of the save. Status memories and
+  removals don't get it.
+
+Changes to group entries add no chat row.
 
 ## Panel
 
-The Project memory workspace panel (`client/memory-panel.tsx`) has two tabs. **What agents see**
-shows the prompt, entry sizes and reasons, omissions, the plain read result and open sessions.
+The Memory workspace panel (`client/memory-panel.tsx`) has two tabs. **What agents see**
+shows the prompt parts, entry sizes and reasons, omissions, the plain read result and open sessions.
 If rollout excludes the project key or workspace directory, the preview shows a notice instead.
 If listing sessions fails, the rest of the preview still works. When any listed session has the
 state `unknown`, a line under the list says the version is unknown after a plugin restart until the
@@ -401,49 +625,73 @@ The header and **Entries** tab include:
 4. Memories grouped as Status, Context and Gotchas. A row opens to the body, with Edit and Delete.
 5. Decisions with why and date. A row opens to the details. Superseded ones are collapsed.
 6. Recent changes with Undo.
+7. The group: who sees it, its entries with Edit, Delete and Still true, Add to group, how many
+   entries fit in the prompt, and its own recent changes with Undo. Without a group it's one line
+   with a link to the settings.
+
+Entries of a project in a group also have **Share with group**. The plugin has two settings screens:
+General and Groups (`client/groups-screen.tsx`).
 
 ## Refresh open agents
 
 Setting `autoRefresh`, off by default (`server/refresh.ts`). Without it, agents get changes at
 their next session start, and the read tool always returns the current memory.
 
-The hook records a content hash for visible sessions even when idle refresh is off.
+The hook records two content hashes for visible sessions, one for the project and one for its group,
+even when idle refresh is off.
 `openSessions` matches workspaces by project key and skips closed, archived, internal and background
 agents. After a daemon restart, Paseo can still list a chat with its last saved status.
 
 - A working directory outside the rollout gives `unknown`.
 - Providers other than Claude, Codex and Pi get `tools-only`. This is a provider check. The plugin
   can't tell whether the agent actually read the memory.
-- For Claude, Codex and Pi, matching hashes mean `current`, different hashes mean `outdated`.
+- For Claude, Codex and Pi, `current` means that both hashes match, `outdated` that one
+  doesn't.
   A missing session record, unavailable current hash or false `hashCertain` gives `unknown`.
 
 A plugin or daemon restart clears the in-memory records. Paseo can run the open hook with reason
 `refresh` without reopening the session. That call keeps `hashCertain` true only if the previous
-hash was certain and matches the new one. Other open reasons set it to true, as does a successful
-reload by the plugin's idle refresh.
+hashes were certain and both hashes match the new ones. Other open reasons set it to true, as does a
+successful reload by the plugin's idle refresh.
 
-With idle refresh on, the plugin checks for changes after a plugin write
-(3 s later), a hand edit of a `.md` file in the data folder (15 s later) or a turn end (3 s later).
-It reopens agents whose hash is out of date. Only top-level Claude, Codex and Pi agents are
-reopened, and only when they are idle, have no pending permission and Paseo reports no background
-work for them (an unknown inventory counts as busy). Each agent is reopened at most once a minute,
-and reopens run one at a time. An agent's own write doesn't make its block stale unless something
-else changed too.
+With idle refresh on, the plugin checks for changes after a plugin write (3 s later), a hand edit of
+a project's `.md` file (15 s later) or a turn end (3 s later). Group changes, by the plugin or by
+hand, wait 60 s, so several shared notes cause one reopen. A change to a group's entries checks the
+sessions of that group, a change to `groups.json` checks all. It reopens agents whose hash is out of
+date. Only top-level Claude, Codex and Pi agents are reopened, and only when they are idle, have no
+pending permission and Paseo reports no background work for them (an unknown inventory counts as
+busy). The agent's state is checked again after the question about background work, because a turn
+can start meanwhile. Nothing is reopened if the session was closed or opened again during the
+checks, or after the plugin unloads. Each agent is reopened at most once a minute, and reopens run
+one at a time. An agent's own write only moves the project hash, so it doesn't make its block stale
+unless something else changed too.
 
-The hash covers the project name, every memory's id, type, title and description, status bodies
-and their `updated`, whether other memories have a body, and the id, title, why, date and
-whether there are details of active decisions. Nothing that depends on the clock counts, so a
-status memory going from fresh to unconfirmed to stale, or a context memory getting its "not
-confirmed since" marker, is not a change. Still true on a context or gotcha memory isn't one either.
+With groups, a check looks the project up again, since its key and group can be different from when
+the session opened. Without groups it asks Paseo nothing extra.
 
-A reopen reloads the chat from the provider's history. That removes plugin rows (including the
-Undo rows) and can stop background work the provider doesn't report to Paseo, such as Claude Code
-subagents. The settings screen says so.
+The project hash covers the project name, every memory's id, type, title and description, status
+bodies and their `updated`, whether other memories have a body, and the id, title, why, date and
+whether there are details of active decisions. Nothing that depends on the clock counts, so a status
+memory going from fresh to unconfirmed to stale, or a context memory getting its "not confirmed
+since" marker, is not a change. Still true on a context or gotcha memory isn't one either.
+
+The group hash covers the group's id, name and about line and everything on its entries' prompt
+lines except the age marker. It's `none` when the session got no text about a group: no group, no
+entries, an unclear group, or a `groups.json` that couldn't be read. It's `error` when the session got
+the line that the group's notes didn't load. If the group can't be loaded at a check, nothing is
+reopened, since that would only take the notes away. A session that misses its notes reopens once
+the group loads again.
+
+A reopen reloads the chat from the provider's history. That removes plugin rows (including the Undo
+rows) and can stop background work the provider doesn't report to Paseo, such as Claude Code
+subagents. A group change can reopen idle agents in all its projects. The General settings screen
+says both.
 
 ## Limits
 
-- Always-loaded block: 12 KB. Project memory files (`decisions.md` plus `memories/`): 64 KB.
-- Load caps: 256 KB per file, 256 KB for the whole folder, 500 memory files.
+- Always-loaded block: 12 KB, with up to 3 KB of it for the group. Project memory files
+  (`decisions.md` plus `memories/`): 64 KB. Group files: 64 KB.
+- Load caps: 256 KB per file, 256 KB for a project's or group's folder, 500 memory files.
 - Change log: the last 50 changes. Older ones can't be undone.
 - Memory goes to the agent's provider in the system prompt and in tool results.
 - Agents that ignore added system instructions only get the tools.
@@ -462,8 +710,19 @@ An optional `rollout.json` in the data folder limits the session hook to some pr
 
 - Each field is a list of strings, or `null` (or missing) for no limit.
 - A cwd matches a prefix when it's equal to it or inside it.
+- With both fields set, an agent must match both.
 - Without the file, every project gets memory.
 - A file that can't be parsed turns the hook off everywhere, rather than on.
 - It's read once when the plugin starts. Run `paseo plugin reload project-memory` after a change.
 
 The panel works in every project and shows a notice when the hook skips it.
+
+## Tested with
+
+Version 1.2.0 was checked on Paseo 0.18.1, with one top-level agent each:
+
+- Claude Code 2.1.332, Codex 0.172.0 and Pi 1.7.0 got the memory in the prompt. They could save and
+  remove.
+- GitHub Copilot CLI 1.0.117 (ACP) got only the tools. It could save and remove too.
+
+Codex needs 0.121 or newer for the memory in the prompt.

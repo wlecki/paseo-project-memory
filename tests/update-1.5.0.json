@@ -1,0 +1,1002 @@
+{
+ "prompts": {
+  "shop, liberal": [
+   "# Project memory: shop\nTitles are not the whole entry. Entries marked (+ details) have more to read: before you work on their topic, read them with project_memory_read.\n\n## Memory index\nGotchas:\n- [feed-times] Feed times: The product feed sends UTC\n\n## Decisions (newest first)\n- [d3] 2026-12-17: Load fonts from our own server\n- [d1] 2026-12-17: Keep images in one folder (+ details)\n  why: the build copies it\n\nThe user's current instructions override this memory.\nRules (how to build, test, commit, deploy, write code) don't go here: add them to the project's AGENTS.md. If there is none, create it, and for Claude Code also a CLAUDE.md that contains `@AGENTS.md`.\nNever save secrets, passwords, tokens or other credentials.\nSave policy: liberal. Save anything you judge useful for future agents in this project. Update an entry (`updates: <id>`) instead of adding a similar one. Subagents can only read. The project_memory_save description has the rest."
+  ],
+  "empty, liberal": [
+   "743 772b8c52b5865f1b3b1c93884251a56af5415cffb359b408499c52caecfb5d12"
+  ],
+  "small, liberal": [
+   "1074 6831742c5f8b887b1659d766c17353c34eb17c08e23e80e120b082eba54ce56e"
+  ],
+  "statusFull, liberal": [
+   "1249 02b052d6518c012d43b8cc39c812f5e3b59de97be6522a0f86a755527e9ebf55"
+  ],
+  "statusCut, liberal": [
+   "916 a5d0528c0cfc637a68a57aebcbef5a8ba9aead1eb7a897d3d761387a67343279"
+  ],
+  "manyDecisions, liberal": [
+   "2215 c88e7ddd9cc6ef5a6a5d7f522b38611652f877fed5220f1c47a0cffcf63dba25"
+  ],
+  "longTail, liberal": [
+   "4947 5dd063eae791ee5cf2ef3dac4e0e9bd149e97458851c48864265c97cbf322fdb"
+  ],
+  "whysDropped, liberal": [
+   "12122 815a7b29561f3f44183a4ac4a79ad16bae68d8bebaa5542864c3983e887adc5f"
+  ],
+  "indexDropped, liberal": [
+   "12216 23e721068322ceef176e8c266e06654f5c3186c424cffa8dc0b39ede0a210b0f"
+  ],
+  "oldNotes, liberal": [
+   "1062 f2684cc152b258ccc66b66768703226630cf9b7d4a56242327cd2515432e944b"
+  ],
+  "hardCut, liberal": [
+   "11996 7382595d7f84c92ae1cb72ed5c1aa52890aaf5a5b88c0ef3362d85fc6077eea0"
+  ],
+  "hugeName, liberal": [
+   "12288 844e9824e9aec11c31432173debee612325e6c7e8b5d9bfc98c3a3ffbe114f50"
+  ],
+  "shop, careful": [
+   "# Project memory: shop\nTitles are not the whole entry. Entries marked (+ details) have more to read: before you work on their topic, read them with project_memory_read.\n\n## Memory index\nGotchas:\n- [feed-times] Feed times: The product feed sends UTC\n\n## Decisions (newest first)\n- [d3] 2026-12-17: Load fonts from our own server\n- [d1] 2026-12-17: Keep images in one folder (+ details)\n  why: the build copies it\n\nThe user's current instructions override this memory.\nRules (how to build, test, commit, deploy, write code) don't go here: add them to the project's AGENTS.md. If there is none, create it, and for Claude Code also a CLAUDE.md that contains `@AGENTS.md`.\nNever save secrets, passwords, tokens or other credentials.\nSave policy: careful. Save decisions the user settles, facts you verified, the state of unfinished work when you stop, and gotchas you actually hit. Update an entry (`updates: <id>`) instead of adding a similar one. Subagents can only read. The project_memory_save description has the rest."
+  ],
+  "empty, careful": [
+   "804 e0968363b46dca6f7757c40f5e75fdbe3e8f791541baaf8fb220b42dcd47029f"
+  ],
+  "small, careful": [
+   "1135 b5523877c4786088b16e8c6df8951a1e91bc2951389aefecd02f6d1c5ee607d7"
+  ],
+  "statusFull, careful": [
+   "1310 35c3906677636b8da773b0095ca6c2045e004a87ce4ac043b148f8fd3dc1df02"
+  ],
+  "statusCut, careful": [
+   "977 273a27a5c8eb994ea966af7cc5801c86595f3342c04c06cf63e453fdd8d2ff75"
+  ],
+  "manyDecisions, careful": [
+   "2276 f67ac4beebba1f4863b8a8f1b6fd2110100d51d8e8b9fc21507bdd3ec2946c21"
+  ],
+  "longTail, careful": [
+   "5008 1ec79bbb791ceb6322c26705a8d7b1da266ed430b1fe17a48bfdef71ef851185"
+  ],
+  "whysDropped, careful": [
+   "12183 73ecd5834622c1f6692b512b9324daadfe0c4cd01a57ddd98d4432dac2b87d73"
+  ],
+  "indexDropped, careful": [
+   "12277 f92b985743e856be37fcc46784946b5440028c0c78c7d4f2628bc0e8627a4709"
+  ],
+  "oldNotes, careful": [
+   "1123 a6c6e03b3071b11073c59cf720f01f010e80024742abe360633528bad0399b34"
+  ],
+  "hardCut, careful": [
+   "12057 9b9fee8228b89007dd20421490b5049043b940c51f2b934324afbb1328ac8cc6"
+  ],
+  "hugeName, careful": [
+   "12288 844e9824e9aec11c31432173debee612325e6c7e8b5d9bfc98c3a3ffbe114f50"
+  ]
+ },
+ "calls": [
+  [
+   "read",
+   {},
+   {
+    "text": "Project memory: shop\n\nStatus:\n(none)\n\nContext:\n(none)\n\nGotchas:\n- [feed-times] Feed times: The product feed sends UTC (updated 2026-12-17)\n\nDecisions, newest first:\n- [d3] 2026-12-17: Load fonts from our own server\n- [d1] 2026-12-17: Keep images in one folder (+ details)\n  why: the build copies it\n\nPass `id` to read a memory's body or a decision's details.\n\nHow to use it: The user's current instructions override this memory. Rules (how to build, test, commit, deploy, write code) don't go here: add them to the project's AGENTS.md. If there is none, create it, and for Claude Code also a CLAUDE.md that contains `@AGENTS.md`. Never save secrets, passwords, tokens or other credentials. Save policy (careful): decisions only when the user settles one. Context: what the user states, plus facts you verified that a future agent needs. Status: the state of work the user gave you, when you stop halfway. Gotcha: your own findings, only if verified (you hit the problem, it's not a guess) and a future agent would waste time or break something without it. Don't save what's already in AGENTS.md, CLAUDE.md or your global instructions, or anything that isn't specific to this project. Give memories a short name of 2 to 5 words as the title (it becomes the id) and put the fact in the description. If the project keeps its own decision records (for example docs/decisions, ADRs, or notes linked from AGENTS.md), write the decision there and don't save it here too. Save here only decisions the project has no place for. Before adding a memory, check the index and update an existing one (`updates: <id>`) instead when it covers the topic. Keep status memories current: update them when the state changes. A status marked \"not confirmed\" or stale may be out of date: check it before you rely on it. If it's still true, save it again with `updates: <id>` (this resets its date). If the work is done, remove it. Do the same for a context or gotcha memory marked \"not confirmed since\" a month. Subagents can only read."
+   }
+  ],
+  [
+   "read",
+   {
+    "query": "feed"
+   },
+   {
+    "text": "Project memory: shop\nMatches for \"feed\":\n\nGotchas:\n- [feed-times] Feed times: The product feed sends UTC (updated 2026-12-17)\n\nPass `id` to read a memory's body or a decision's details."
+   }
+  ],
+  [
+   "read",
+   {
+    "query": "nothing like this"
+   },
+   {
+    "text": "Project memory: shop\nMatches for \"nothing like this\":\n(nothing found)\n\nPass `id` to read a memory's body or a decision's details."
+   }
+  ],
+  [
+   "read",
+   {
+    "type": "status"
+   },
+   {
+    "text": "Project memory: shop\n\nStatus:\n(none)\n\nPass `id` to read a memory's body or a decision's details."
+   }
+  ],
+  [
+   "read",
+   {
+    "include_superseded": true
+   },
+   {
+    "text": "Project memory: shop\n\nStatus:\n(none)\n\nContext:\n(none)\n\nGotchas:\n- [feed-times] Feed times: The product feed sends UTC (updated 2026-12-17)\n\nDecisions, newest first:\n- [d3] 2026-12-17: Load fonts from our own server\n- [d1] 2026-12-17: Keep images in one folder (+ details)\n  why: the build copies it\n\nPass `id` to read a memory's body or a decision's details.\n\nHow to use it: The user's current instructions override this memory. Rules (how to build, test, commit, deploy, write code) don't go here: add them to the project's AGENTS.md. If there is none, create it, and for Claude Code also a CLAUDE.md that contains `@AGENTS.md`. Never save secrets, passwords, tokens or other credentials. Save policy (careful): decisions only when the user settles one. Context: what the user states, plus facts you verified that a future agent needs. Status: the state of work the user gave you, when you stop halfway. Gotcha: your own findings, only if verified (you hit the problem, it's not a guess) and a future agent would waste time or break something without it. Don't save what's already in AGENTS.md, CLAUDE.md or your global instructions, or anything that isn't specific to this project. Give memories a short name of 2 to 5 words as the title (it becomes the id) and put the fact in the description. If the project keeps its own decision records (for example docs/decisions, ADRs, or notes linked from AGENTS.md), write the decision there and don't save it here too. Save here only decisions the project has no place for. Before adding a memory, check the index and update an existing one (`updates: <id>`) instead when it covers the topic. Keep status memories current: update them when the state changes. A status marked \"not confirmed\" or stale may be out of date: check it before you rely on it. If it's still true, save it again with `updates: <id>` (this resets its date). If the work is done, remove it. Do the same for a context or gotcha memory marked \"not confirmed since\" a month. Subagents can only read."
+   }
+  ],
+  [
+   "read",
+   {
+    "id": "d1"
+   },
+   {
+    "text": "[d1] Keep images in one folder\nwhy: the build copies it\n2026-12-17, claude agent \"Fix login\"\n\nOnly\n\n## [d9] a heading"
+   }
+  ],
+  [
+   "read",
+   {
+    "id": "feed-times"
+   },
+   {
+    "text": "[feed-times] Feed times\ntype: gotcha, updated: 2026-12-17, created: 2026-10-01, by: claude agent \"Fix login\"\ndescription: The product feed sends UTC\n\n(no body)"
+   }
+  ],
+  [
+   "read",
+   {
+    "id": "d9"
+   },
+   {
+    "isError": true,
+    "text": "No memory or decision \"d9\" in this project. Call project_memory_read without arguments for the index."
+   }
+  ],
+  [
+   "read",
+   {
+    "id": "m1"
+   },
+   {
+    "isError": true,
+    "text": "No memory or decision \"m1\" in this project. Call project_memory_read without arguments for the index."
+   }
+  ],
+  [
+   "save",
+   {
+    "kind": "memory",
+    "title": "Image sizes",
+    "description": "Product images are 800 px wide",
+    "type": "context",
+    "body": "A body that is too long to be moved into the description. A body that is too long to be moved into the description. A body that is too long to be moved into the description. A body that is too long to be moved into the description. A body that is too long to be moved into the description. See [[d1]] and [[nope]]."
+   },
+   {
+    "text": "Saved memory image-sizes (context). Always-loaded block: 1.1 / 12 KB.\n- [image-sizes] Image sizes: Product images are 800 px wide (+ details) (updated 2026-12-20)\nHint: these links point to nothing in this project: [[nope]]. Use ids from the index."
+   }
+  ],
+  [
+   "save",
+   {
+    "kind": "memory",
+    "title": "Checkout move",
+    "description": "Step 3 of 5 is done",
+    "type": "status"
+   },
+   {
+    "text": "Saved memory checkout-move (status). Always-loaded block: 1.2 / 12 KB.\n- [checkout-move] Checkout move: Step 3 of 5 is done (updated 2026-12-20)"
+   }
+  ],
+  [
+   "save",
+   {
+    "kind": "memory",
+    "updates": "image-sizes",
+    "description": "Product images are 900 px wide"
+   },
+   {
+    "text": "Updated memory image-sizes (context). Always-loaded block: 1.2 / 12 KB.\n- [image-sizes] Image sizes: Product images are 900 px wide (+ details) (updated 2026-12-20)"
+   }
+  ],
+  [
+   "save",
+   {
+    "kind": "decision",
+    "title": "Ship weekly",
+    "why": "smaller releases",
+    "supersedes": [
+     "d3"
+    ]
+   },
+   {
+    "text": "Recorded decision d4, superseding d3. Always-loaded block: 1.2 / 12 KB.\n- [d4] 2026-12-20: Ship weekly\n  why: smaller releases"
+   }
+  ],
+  [
+   "save",
+   {
+    "kind": "decision",
+    "title": "Ship every week",
+    "why": "smaller releases"
+   },
+   {
+    "isError": true,
+    "text": "Similar decisions already exist:\n- [d4] Ship weekly (why: smaller releases)\nTo correct or add to one, save again with `updates: <id>`. If the user changed the decision, use `supersedes: [\"<id>\"]`. To keep both, save anyway with `new: true`."
+   }
+  ],
+  [
+   "save",
+   {
+    "kind": "rule",
+    "title": "Use tabs"
+   },
+   {
+    "text": "Nothing was saved: rules don't go in project memory. Add the rule to AGENTS.md in the project root. If there is no AGENTS.md, create one, and make sure tools that don't read AGENTS.md still find it: for Claude Code, a CLAUDE.md that contains `@AGENTS.md` (add that line if a CLAUDE.md already exists without it)."
+   }
+  ],
+  [
+   "read",
+   {
+    "id": "image-sizes"
+   },
+   {
+    "text": "[image-sizes] Image sizes\ntype: context, updated: 2026-12-20, created: 2026-12-20, by: claude agent \"Fix login\"\ndescription: Product images are 900 px wide\n\nA body that is too long to be moved into the description. A body that is too long to be moved into the description. A body that is too long to be moved into the description. A body that is too long to be moved into the description. A body that is too long to be moved into the description. See [[d1]] and [[nope]].\n\nLinks:\n- [d1] Keep images in one folder (why: the build copies it)\n- [nope] (missing)"
+   }
+  ],
+  [
+   "remove",
+   {
+    "id": "checkout-move"
+   },
+   {
+    "text": "Removed memory checkout-move from project memory: Checkout move."
+   }
+  ],
+  [
+   "remove",
+   {
+    "id": "d1"
+   },
+   {
+    "isError": true,
+    "text": "Only the agent talking to the user can change project memory. Report this to your parent agent instead."
+   }
+  ],
+  [
+   "remove",
+   {
+    "id": "d1"
+   },
+   {
+    "text": "Removed decision d1 from project memory: Keep images in one folder.\nThese entries still link to [[d1]]: image-sizes. Update or remove those links."
+   }
+  ]
+ ],
+ "rows": [
+  {
+   "type": "plugin",
+   "id": "project-memory-chg_x",
+   "kind": "project-memory-change",
+   "version": 2,
+   "data": {
+    "workspaceId": "ws_shop",
+    "changeId": "chg_x",
+    "action": "add",
+    "kind": "memory",
+    "entryId": "image-sizes",
+    "memoryType": "context",
+    "title": "Image sizes",
+    "summary": "Product images are 800 px wide",
+    "replaced": [],
+    "projectName": "shop",
+    "undone": false
+   }
+  },
+  {
+   "type": "plugin",
+   "id": "project-memory-chg_x",
+   "kind": "project-memory-change",
+   "version": 2,
+   "data": {
+    "workspaceId": "ws_shop",
+    "changeId": "chg_x",
+    "action": "add",
+    "kind": "memory",
+    "entryId": "checkout-move",
+    "memoryType": "status",
+    "title": "Checkout move",
+    "summary": "Step 3 of 5 is done",
+    "replaced": [],
+    "projectName": "shop",
+    "undone": false
+   }
+  },
+  {
+   "type": "plugin",
+   "id": "project-memory-chg_x",
+   "kind": "project-memory-change",
+   "version": 2,
+   "data": {
+    "workspaceId": "ws_shop",
+    "changeId": "chg_x",
+    "action": "update",
+    "kind": "memory",
+    "entryId": "image-sizes",
+    "memoryType": "context",
+    "title": "Image sizes",
+    "summary": "Product images are 900 px wide",
+    "replaced": [],
+    "projectName": "shop",
+    "undone": false
+   }
+  },
+  {
+   "type": "plugin",
+   "id": "project-memory-chg_x",
+   "kind": "project-memory-change",
+   "version": 2,
+   "data": {
+    "workspaceId": "ws_shop",
+    "changeId": "chg_x",
+    "action": "add",
+    "kind": "decision",
+    "entryId": "d4",
+    "memoryType": null,
+    "title": "Ship weekly",
+    "summary": "smaller releases",
+    "replaced": [
+     "d3"
+    ],
+    "projectName": "shop",
+    "undone": false
+   }
+  },
+  {
+   "type": "plugin",
+   "id": "project-memory-chg_x",
+   "kind": "project-memory-change",
+   "version": 2,
+   "data": {
+    "workspaceId": "ws_shop",
+    "changeId": "chg_x",
+    "action": "delete",
+    "kind": "memory",
+    "entryId": "checkout-move",
+    "memoryType": "status",
+    "title": "Checkout move",
+    "summary": "Step 3 of 5 is done",
+    "replaced": [],
+    "projectName": "shop",
+    "undone": false
+   }
+  },
+  {
+   "type": "plugin",
+   "id": "project-memory-chg_x",
+   "kind": "project-memory-change",
+   "version": 2,
+   "data": {
+    "workspaceId": "ws_shop",
+    "changeId": "chg_x",
+    "action": "delete",
+    "kind": "decision",
+    "entryId": "d1",
+    "memoryType": null,
+    "title": "Keep images in one folder",
+    "summary": "the build copies it",
+    "replaced": [],
+    "projectName": "shop",
+    "undone": false
+   }
+  }
+ ],
+ "undo": [
+  {
+   "undone": true,
+   "message": "Undid removing decision d1.",
+   "undoSaved": true
+  },
+  {
+   "undone": true,
+   "message": "Undid removing memory checkout-move.",
+   "undoSaved": true
+  },
+  {
+   "undone": true,
+   "message": "Undid adding decision d4.",
+   "undoSaved": true
+  },
+  {
+   "undone": true,
+   "message": "Undid updating memory image-sizes.",
+   "undoSaved": true
+  },
+  {
+   "undone": true,
+   "message": "Undid adding memory checkout-move.",
+   "undoSaved": true
+  },
+  {
+   "undone": true,
+   "message": "Undid adding memory image-sizes.",
+   "undoSaved": true
+  },
+  {
+   "undone": true,
+   "message": "Undid adding decision d3.",
+   "undoSaved": true
+  },
+  {
+   "undone": true,
+   "message": "Undid removing decision d2.",
+   "undoSaved": true
+  },
+  {
+   "undone": true,
+   "message": "Undid updating decision d2.",
+   "undoSaved": true
+  },
+  {
+   "undone": true,
+   "message": "Undid adding decision d2.",
+   "undoSaved": true
+  },
+  {
+   "undone": true,
+   "message": "Undid adding decision d1.",
+   "undoSaved": true
+  },
+  {
+   "undone": true,
+   "message": "Undid removing memory release-state.",
+   "undoSaved": true
+  },
+  {
+   "undone": true,
+   "message": "Undid adding memory release-state.",
+   "undoSaved": true
+  },
+  {
+   "undone": true,
+   "message": "Undid updating memory feed-times.",
+   "undoSaved": true
+  },
+  {
+   "undone": true,
+   "message": "Undid marking still true memory feed-times.",
+   "undoSaved": true
+  },
+  {
+   "undone": true,
+   "message": "Undid adding memory feed-times.",
+   "undoSaved": true
+  }
+ ],
+ "panel": {
+  "project": {
+   "key": "remote:example.com/example/shop",
+   "name": "shop",
+   "folder": "<home>/plugin-data/project-memory/example.com_example_shop-c255ce2470"
+  },
+  "split": null,
+  "memories": [],
+  "decisions": [],
+  "recent": [
+   {
+    "id": "chg_x",
+    "at": "2026-12-20T12:00:00.000Z",
+    "action": "undo",
+    "kind": "memory",
+    "entryId": "feed-times",
+    "title": "Feed times",
+    "agentId": null,
+    "agentTitle": null,
+    "undone": false
+   },
+   {
+    "id": "chg_x",
+    "at": "2026-12-20T12:00:00.000Z",
+    "action": "undo",
+    "kind": "memory",
+    "entryId": "feed-times",
+    "title": "Feed times",
+    "agentId": null,
+    "agentTitle": null,
+    "undone": false
+   },
+   {
+    "id": "chg_x",
+    "at": "2026-12-20T12:00:00.000Z",
+    "action": "undo",
+    "kind": "memory",
+    "entryId": "feed-times",
+    "title": "Feed times",
+    "agentId": null,
+    "agentTitle": null,
+    "undone": false
+   },
+   {
+    "id": "chg_x",
+    "at": "2026-12-20T12:00:00.000Z",
+    "action": "undo",
+    "kind": "memory",
+    "entryId": "release-state",
+    "title": "Release state",
+    "agentId": null,
+    "agentTitle": null,
+    "undone": false
+   },
+   {
+    "id": "chg_x",
+    "at": "2026-12-20T12:00:00.000Z",
+    "action": "undo",
+    "kind": "memory",
+    "entryId": "release-state",
+    "title": "Release state",
+    "agentId": null,
+    "agentTitle": null,
+    "undone": false
+   },
+   {
+    "id": "chg_x",
+    "at": "2026-12-20T12:00:00.000Z",
+    "action": "undo",
+    "kind": "decision",
+    "entryId": "d1",
+    "title": "Keep images in one folder",
+    "agentId": null,
+    "agentTitle": null,
+    "undone": false
+   },
+   {
+    "id": "chg_x",
+    "at": "2026-12-20T12:00:00.000Z",
+    "action": "undo",
+    "kind": "decision",
+    "entryId": "d2",
+    "title": "Keep images per page",
+    "agentId": null,
+    "agentTitle": null,
+    "undone": false
+   },
+   {
+    "id": "chg_x",
+    "at": "2026-12-20T12:00:00.000Z",
+    "action": "undo",
+    "kind": "decision",
+    "entryId": "d2",
+    "title": "Keep images per page",
+    "agentId": null,
+    "agentTitle": null,
+    "undone": false
+   },
+   {
+    "id": "chg_x",
+    "at": "2026-12-20T12:00:00.000Z",
+    "action": "undo",
+    "kind": "decision",
+    "entryId": "d2",
+    "title": "Keep images per page",
+    "agentId": null,
+    "agentTitle": null,
+    "undone": false
+   },
+   {
+    "id": "chg_x",
+    "at": "2026-12-20T12:00:00.000Z",
+    "action": "undo",
+    "kind": "decision",
+    "entryId": "d3",
+    "title": "Load fonts from our own server",
+    "agentId": null,
+    "agentTitle": null,
+    "undone": false
+   },
+   {
+    "id": "chg_x",
+    "at": "2026-12-20T12:00:00.000Z",
+    "action": "undo",
+    "kind": "memory",
+    "entryId": "image-sizes",
+    "title": "Image sizes",
+    "agentId": null,
+    "agentTitle": null,
+    "undone": false
+   },
+   {
+    "id": "chg_x",
+    "at": "2026-12-20T12:00:00.000Z",
+    "action": "undo",
+    "kind": "memory",
+    "entryId": "checkout-move",
+    "title": "Checkout move",
+    "agentId": null,
+    "agentTitle": null,
+    "undone": false
+   },
+   {
+    "id": "chg_x",
+    "at": "2026-12-20T12:00:00.000Z",
+    "action": "undo",
+    "kind": "memory",
+    "entryId": "image-sizes",
+    "title": "Image sizes",
+    "agentId": null,
+    "agentTitle": null,
+    "undone": false
+   },
+   {
+    "id": "chg_x",
+    "at": "2026-12-20T12:00:00.000Z",
+    "action": "undo",
+    "kind": "decision",
+    "entryId": "d4",
+    "title": "Ship weekly",
+    "agentId": null,
+    "agentTitle": null,
+    "undone": false
+   },
+   {
+    "id": "chg_x",
+    "at": "2026-12-20T12:00:00.000Z",
+    "action": "undo",
+    "kind": "memory",
+    "entryId": "checkout-move",
+    "title": "Checkout move",
+    "agentId": null,
+    "agentTitle": null,
+    "undone": false
+   },
+   {
+    "id": "chg_x",
+    "at": "2026-12-20T12:00:00.000Z",
+    "action": "undo",
+    "kind": "decision",
+    "entryId": "d1",
+    "title": "Keep images in one folder",
+    "agentId": null,
+    "agentTitle": null,
+    "undone": false
+   },
+   {
+    "id": "chg_x",
+    "at": "2026-12-20T12:00:00.000Z",
+    "action": "delete",
+    "kind": "decision",
+    "entryId": "d1",
+    "title": "Keep images in one folder",
+    "agentId": "agent-1",
+    "agentTitle": "Fix login",
+    "undone": true
+   },
+   {
+    "id": "chg_x",
+    "at": "2026-12-20T12:00:00.000Z",
+    "action": "delete",
+    "kind": "memory",
+    "entryId": "checkout-move",
+    "title": "Checkout move",
+    "agentId": "agent-1",
+    "agentTitle": "Fix login",
+    "undone": true
+   },
+   {
+    "id": "chg_x",
+    "at": "2026-12-20T12:00:00.000Z",
+    "action": "add",
+    "kind": "decision",
+    "entryId": "d4",
+    "title": "Ship weekly",
+    "agentId": "agent-1",
+    "agentTitle": "Fix login",
+    "undone": true
+   },
+   {
+    "id": "chg_x",
+    "at": "2026-12-20T12:00:00.000Z",
+    "action": "update",
+    "kind": "memory",
+    "entryId": "image-sizes",
+    "title": "Image sizes",
+    "agentId": "agent-1",
+    "agentTitle": "Fix login",
+    "undone": true
+   },
+   {
+    "id": "chg_x",
+    "at": "2026-12-20T12:00:00.000Z",
+    "action": "add",
+    "kind": "memory",
+    "entryId": "checkout-move",
+    "title": "Checkout move",
+    "agentId": "agent-1",
+    "agentTitle": "Fix login",
+    "undone": true
+   },
+   {
+    "id": "chg_x",
+    "at": "2026-12-20T12:00:00.000Z",
+    "action": "add",
+    "kind": "memory",
+    "entryId": "image-sizes",
+    "title": "Image sizes",
+    "agentId": "agent-1",
+    "agentTitle": "Fix login",
+    "undone": true
+   },
+   {
+    "id": "chg_x",
+    "at": "2026-12-17T02:03:38.848Z",
+    "action": "add",
+    "kind": "decision",
+    "entryId": "d3",
+    "title": "Load fonts from our own server",
+    "agentId": null,
+    "agentTitle": null,
+    "undone": true
+   },
+   {
+    "id": "chg_x",
+    "at": "2026-12-17T02:03:38.847Z",
+    "action": "delete",
+    "kind": "decision",
+    "entryId": "d2",
+    "title": "Keep images per page",
+    "agentId": "agent-1",
+    "agentTitle": "Fix login",
+    "undone": true
+   },
+   {
+    "id": "chg_x",
+    "at": "2026-12-17T02:03:38.845Z",
+    "action": "update",
+    "kind": "decision",
+    "entryId": "d2",
+    "title": "Keep images per page",
+    "agentId": null,
+    "agentTitle": null,
+    "undone": true
+   },
+   {
+    "id": "chg_x",
+    "at": "2026-12-17T02:03:38.843Z",
+    "action": "add",
+    "kind": "decision",
+    "entryId": "d2",
+    "title": "Keep images per page",
+    "agentId": "agent-1",
+    "agentTitle": "Fix login",
+    "undone": true
+   },
+   {
+    "id": "chg_x",
+    "at": "2026-12-17T02:03:38.840Z",
+    "action": "add",
+    "kind": "decision",
+    "entryId": "d1",
+    "title": "Keep images in one folder",
+    "agentId": "agent-1",
+    "agentTitle": "Fix login",
+    "undone": true
+   },
+   {
+    "id": "chg_x",
+    "at": "2026-12-17T02:03:38.838Z",
+    "action": "delete",
+    "kind": "memory",
+    "entryId": "release-state",
+    "title": "Release state",
+    "agentId": null,
+    "agentTitle": null,
+    "undone": true
+   },
+   {
+    "id": "chg_x",
+    "at": "2026-12-17T02:03:38.837Z",
+    "action": "add",
+    "kind": "memory",
+    "entryId": "release-state",
+    "title": "Release state",
+    "agentId": "agent-1",
+    "agentTitle": "Fix login",
+    "undone": true
+   },
+   {
+    "id": "chg_x",
+    "at": "2026-12-17T02:03:38.835Z",
+    "action": "update",
+    "kind": "memory",
+    "entryId": "feed-times",
+    "title": "Feed times",
+    "agentId": "agent-1",
+    "agentTitle": "Fix login",
+    "undone": true
+   },
+   {
+    "id": "chg_x",
+    "at": "2026-12-17T02:03:38.834Z",
+    "action": "still-true",
+    "kind": "memory",
+    "entryId": "feed-times",
+    "title": "Feed times",
+    "agentId": null,
+    "agentTitle": null,
+    "undone": true
+   },
+   {
+    "id": "chg_x",
+    "at": "2026-12-17T02:03:38.812Z",
+    "action": "add",
+    "kind": "memory",
+    "entryId": "feed-times",
+    "title": "Feed times",
+    "agentId": "agent-1",
+    "agentTitle": "Fix login",
+    "undone": true
+   }
+  ],
+  "budget": {
+   "usedBytes": 798,
+   "limitBytes": 12288
+  },
+  "staleStatus": [],
+  "unconfirmedStatus": [],
+  "oldNotes": [],
+  "hookEnabled": true
+ },
+ "preview": {
+  "projectName": "shop",
+  "leftOutByRollout": false,
+  "loadError": null,
+  "prompt": [
+   "# Project memory: shop\nTitles are not the whole entry. Entries marked (+ details) have more to read: before you work on their topic, read them with project_memory_read.\n\nNothing recorded yet.\n\nThe user's current instructions override this memory.\nRules (how to build, test, commit, deploy, write code) don't go here: add them to the project's AGENTS.md. If there is none, create it, and for Claude Code also a CLAUDE.md that contains `@AGENTS.md`.\nNever save secrets, passwords, tokens or other credentials.\nSave policy: careful. Save decisions the user settles, facts you verified, the state of unfinished work when you stop, and gotchas you actually hit. Update an entry (`updates: <id>`) instead of adding a similar one. Subagents can only read. The project_memory_save description has the rest."
+  ],
+  "entries": [],
+  "fixedBytes": 798,
+  "leftOut": [],
+  "toolsText": "Project memory: shop\n\nStatus:\n(none)\n\nContext:\n(none)\n\nGotchas:\n(none)\n\nDecisions, newest first:\n(none)\n\nPass `id` to read a memory's body or a decision's details.\n\nHow to use it: The user's current instructions override this memory. Rules (how to build, test, commit, deploy, write code) don't go here: add them to the project's AGENTS.md. If there is none, create it, and for Claude Code also a CLAUDE.md that contains `@AGENTS.md`. Never save secrets, passwords, tokens or other credentials. Save policy (careful): decisions only when the user settles one. Context: what the user states, plus facts you verified that a future agent needs. Status: the state of work the user gave you, when you stop halfway. Gotcha: your own findings, only if verified (you hit the problem, it's not a guess) and a future agent would waste time or break something without it. Don't save what's already in AGENTS.md, CLAUDE.md or your global instructions, or anything that isn't specific to this project. Give memories a short name of 2 to 5 words as the title (it becomes the id) and put the fact in the description. If the project keeps its own decision records (for example docs/decisions, ADRs, or notes linked from AGENTS.md), write the decision there and don't save it here too. Save here only decisions the project has no place for. Before adding a memory, check the index and update an existing one (`updates: <id>`) instead when it covers the topic. Keep status memories current: update them when the state changes. A status marked \"not confirmed\" or stale may be out of date: check it before you rely on it. If it's still true, save it again with `updates: <id>` (this resets its date). If the work is done, remove it. Do the same for a context or gotcha memory marked \"not confirmed since\" a month. Subagents can only read.",
+  "sessions": [
+   {
+    "agentId": "agent-1",
+    "title": "Fix login",
+    "provider": "claude",
+    "state": "outdated"
+   }
+  ]
+ },
+ "files": {
+  "Crowded_shop-a6456efbdc/decisions.md": "5260 7d628311981ef3656ee04319a2da424435b374f93b6f77d33c7a12bcbc4e878d",
+  "Crowded_shop-a6456efbdc/memories/note-1.md": "299 0c234dea024f16ec05765f3e4ca86b101249b26f9aeb3e0d522aa29071aaf812",
+  "Crowded_shop-a6456efbdc/memories/note-10.md": "299 d2795a188fc284b85e92a645fc3d356279a4793d6070789b735878bf7be9ebf6",
+  "Crowded_shop-a6456efbdc/memories/note-11.md": "300 4e47996c7a88e3dedd431f2b15553687bdcc2f454290485a77787fd622ba1b06",
+  "Crowded_shop-a6456efbdc/memories/note-12.md": "307 f49c6b4b96194b89c8c0ea23ceb1ce4ea68c55bd0061a1f3b036fde73b279824",
+  "Crowded_shop-a6456efbdc/memories/note-13.md": "300 94796e1a0759cb461d2a5ebde4fac2e8b93f62b256dcd4d51ef1ba5f07609601",
+  "Crowded_shop-a6456efbdc/memories/note-14.md": "299 72928735cc193ba92460777493d82ebbd18cf14da464110dd206a1df0f273706",
+  "Crowded_shop-a6456efbdc/memories/note-15.md": "308 032850d4a7212abf383fc358dd35aa47aa4b6acbe999a57805e5acfa4ba626d1",
+  "Crowded_shop-a6456efbdc/memories/note-16.md": "299 b6b4992e3f7cc24c5a196b4c82385a70d8dbbe9c112db7ca5bdd8cbff34018e7",
+  "Crowded_shop-a6456efbdc/memories/note-17.md": "300 c68a63afcf2f4e02aa22cf135e7536ffc13814d29db440b6d64e05810274b99a",
+  "Crowded_shop-a6456efbdc/memories/note-18.md": "307 c29191ec70e0ef05d18bfa535fb63da389365367891581cf00b893cd73d0821c",
+  "Crowded_shop-a6456efbdc/memories/note-19.md": "300 9ca256ae1d8cfa6b0ccc23980faa427441b283b78b355f45f22cc792ff47affe",
+  "Crowded_shop-a6456efbdc/memories/note-2.md": "298 d1fa7b5c42f79bc072b192e7a48bb7413ff4542fa983e19f0eb626e1c20d505e",
+  "Crowded_shop-a6456efbdc/memories/note-20.md": "299 2bbc21747bb1749172c57caa4106854a64778a7c034dc6a2c875ce5990633bc1",
+  "Crowded_shop-a6456efbdc/memories/note-21.md": "308 4d3d906240563565b09770273c5cf77135133d8669088142d6587345f10d863e",
+  "Crowded_shop-a6456efbdc/memories/note-22.md": "299 f9232dae7984aaf697b7016540586fd6dbf75caade088c783796d209b392b46a",
+  "Crowded_shop-a6456efbdc/memories/note-23.md": "300 c07b208193825a9418b6dc2bd60e21b0dc3a623c524a8258e7e3e52a0eca883e",
+  "Crowded_shop-a6456efbdc/memories/note-24.md": "307 b9af257dbcfdcaa08ca9e33b80b6ec7d46dffa76f518f853aa4016fab8539d08",
+  "Crowded_shop-a6456efbdc/memories/note-25.md": "300 bb03aba3d34e9e0ff5b053fa9b277435eef1f02339ac3ec88777756c06ec3c92",
+  "Crowded_shop-a6456efbdc/memories/note-26.md": "299 b14b7274741d9db25afa72b46f9148c90532c95c6b080163bf7f6b40162ae050",
+  "Crowded_shop-a6456efbdc/memories/note-27.md": "308 13c406a1e35a3f88da52d696e9c306b28b453da60063e1778bf09e4e53f25df4",
+  "Crowded_shop-a6456efbdc/memories/note-28.md": "299 caa79f5cba6a97b8001a34d1ae049658d623f6539788fc5d2719b8354432fd65",
+  "Crowded_shop-a6456efbdc/memories/note-29.md": "300 e2e0dd9eb313fe29d356b6a5909290b79eb3466a6234a0ef0e12d6fbb6b72df6",
+  "Crowded_shop-a6456efbdc/memories/note-3.md": "307 1bf25ab4bba8fb2ade49d0444d0a8f042c6bf20cf648fbbf9bb07b7f236ae093",
+  "Crowded_shop-a6456efbdc/memories/note-30.md": "307 897046bb53526e667a90f51e2e000b56d73c48c1260f8b218f4f58c0247f3413",
+  "Crowded_shop-a6456efbdc/memories/note-31.md": "300 f7967d18e1ecfdb2952128645fce9f3875b49786f52c5659dc360644d1d878d4",
+  "Crowded_shop-a6456efbdc/memories/note-32.md": "299 f0f3e38aafa41b4bfa76970f3eb82ae4d357a7bf973c7f5c52c28667a6d55041",
+  "Crowded_shop-a6456efbdc/memories/note-33.md": "308 4cf8c9ca3beed8c283ebacdeeae7567fd1f61321295ef0f2198ab7159640af47",
+  "Crowded_shop-a6456efbdc/memories/note-34.md": "299 72ab05d77f936243547dc006aa662b0027549b97aa9abcbeb46306cb7e2e0fac",
+  "Crowded_shop-a6456efbdc/memories/note-35.md": "300 5de05c96e8654f563af2838bb7699682172f051fb70cdf3a818b16c10c1cba63",
+  "Crowded_shop-a6456efbdc/memories/note-36.md": "307 d20c45035d8cbb507c9d83b56fe23ab8ea00a9f0a8130a6220bc79ef1465b6b2",
+  "Crowded_shop-a6456efbdc/memories/note-37.md": "300 f868a82c03aae9a836f6c2d424958ed98f3df3bbb0a2b0cdf17b36a4160281b0",
+  "Crowded_shop-a6456efbdc/memories/note-38.md": "299 bf407a3d8afe213963c5d5c9b8d2b546b3dfae2f9cc4cfd6a68970a448ee9157",
+  "Crowded_shop-a6456efbdc/memories/note-39.md": "308 170a7dc59b50bdfbe5b2b7c555d6454e071b598437e9d374d9fa6342d56f6b7c",
+  "Crowded_shop-a6456efbdc/memories/note-4.md": "298 6b115648d6e93ba5ac5f5b8e80641214918d48a654c74093f7500ff3ea6cc7e2",
+  "Crowded_shop-a6456efbdc/memories/note-40.md": "299 f829cdb1cab313d7182f750135538cfb8ef3cfd36a33c62eb996687f7aca90eb",
+  "Crowded_shop-a6456efbdc/memories/note-41.md": "300 81a9c3e1273b4b7162ba42cf999d484d5ea155de20325cff9318bc2ce5ebdb2b",
+  "Crowded_shop-a6456efbdc/memories/note-42.md": "307 bfc3a9376250e78c2fd4cf2b71ea352d891d99f7c5e975e8304b82aabc359377",
+  "Crowded_shop-a6456efbdc/memories/note-43.md": "300 f68cfdc32b3c68c64490794d946472f278889af99e68932e587efa4dd4bc7672",
+  "Crowded_shop-a6456efbdc/memories/note-44.md": "299 eee7c3e44d1d5051a69184b5e4cab438dfb3e37dd83fd881b8c16b3ee1277ed5",
+  "Crowded_shop-a6456efbdc/memories/note-45.md": "308 52da188acc34f15398b4b7ce13e790b07010b95421c4c70ef392098311c8cbc5",
+  "Crowded_shop-a6456efbdc/memories/note-46.md": "299 e9488232465d7f1e4ed71f95a50a3f90aef037e6c39ae72857c4905fcbd1fc45",
+  "Crowded_shop-a6456efbdc/memories/note-47.md": "300 586dc057ea36cc45b00b0c7fc6d1bc76a9aa6cc4e2340870157dec8583c41fa8",
+  "Crowded_shop-a6456efbdc/memories/note-48.md": "307 5223805a6c079f12965a5d92c1754db03953d4bab645f23f900d2f8d0e77b700",
+  "Crowded_shop-a6456efbdc/memories/note-49.md": "300 567503050f883561edbeab9f79103a8aa5d2fecf686c01cfe463e7f79bae92ca",
+  "Crowded_shop-a6456efbdc/memories/note-5.md": "299 0f955a4e8d954be6fe5d592057d32428efd3f05149fcd6720582063cee3fdd1e",
+  "Crowded_shop-a6456efbdc/memories/note-50.md": "299 58445554734d46f915997f1744e227682c41f1ebf47c852073cf4711c45278fe",
+  "Crowded_shop-a6456efbdc/memories/note-51.md": "308 593c03cb14c0a4281585f531057a13f655756cd86b25511381da9176b101e5ee",
+  "Crowded_shop-a6456efbdc/memories/note-52.md": "299 a51610e280a2c64963900dabf3175a5dd06e6f497d20992c4d4f1802c6d70d58",
+  "Crowded_shop-a6456efbdc/memories/note-53.md": "300 58b34d1d1476fcb5a28739f5aff492bbd494648ad20d1f45bd92bcb26677982a",
+  "Crowded_shop-a6456efbdc/memories/note-54.md": "307 f6988df935ba8c008c74156a7f24d88a4cd119006808e8107235ff4677b0f714",
+  "Crowded_shop-a6456efbdc/memories/note-55.md": "300 082f135d65e7549e4fb420b55500b51e3353341a75924f7a58717fc103a2f3d0",
+  "Crowded_shop-a6456efbdc/memories/note-56.md": "299 310c5f1943c1fe3c239739778009053966a19717a7eb4352c3801fe58576ffab",
+  "Crowded_shop-a6456efbdc/memories/note-57.md": "308 1ea195cbf03c54ec0e2f91a8456a13f27b90a26a8078d0cbf31349bb07d5ea2c",
+  "Crowded_shop-a6456efbdc/memories/note-58.md": "299 b11d0516d301a3585d2cb6c821ae168b4a8898d2ed409265b29ec2dff25040c4",
+  "Crowded_shop-a6456efbdc/memories/note-59.md": "300 20af8b67b3f68a383e6595a0235b392b436c0bc4c4d68af78e32fd6bc8b35993",
+  "Crowded_shop-a6456efbdc/memories/note-6.md": "306 6977ceb263d46724db9d2c34d729616520acc91b45e5e10d576c6c56928efec2",
+  "Crowded_shop-a6456efbdc/memories/note-60.md": "307 6c85a1dd045f717619d46f53317a929cdbbee08385162ca8c2ae60687e2e6f52",
+  "Crowded_shop-a6456efbdc/memories/note-61.md": "300 f8ecd4bea522d9fb3317ad8a86bf4c48b7775c68853de3ac5159d3432ec961a2",
+  "Crowded_shop-a6456efbdc/memories/note-62.md": "299 cf0709624843b6367eb410d6772bb6afb823fa757607daf111b31af0c2da16e9",
+  "Crowded_shop-a6456efbdc/memories/note-63.md": "308 8f1a68416667585322ce212006d557a4496d3c2efff2501430bd5f1eb52dae34",
+  "Crowded_shop-a6456efbdc/memories/note-64.md": "299 8a5c048c3bf42836ff09e24394c63908151fa7399e1de4a4dac436ffe59b2b28",
+  "Crowded_shop-a6456efbdc/memories/note-7.md": "299 b39041bf12b0150c1233c0db8c5ecc71c2ee20f2e5b4c8b8b2c5c1d5cea8bbd4",
+  "Crowded_shop-a6456efbdc/memories/note-8.md": "298 e6197dccfa8f32fbd5dc09045db8e1d5f93e649d676583278a1022868beed573",
+  "Crowded_shop-a6456efbdc/memories/note-9.md": "265 452cace3c1d4da382aa2c6ffaabb8dcfa0985964b2054e3529bc84e7ab3d6c61",
+  "Crowded_shop-a6456efbdc/memories/release.md": "162 5184513e6f94013f18882da1f675abb1c5bfd32c9c41c0d51273ebc1e7d07bc6",
+  "Decision_shop-d9124b81ee/decisions.md": "3525 781d96d94e3747a52a3b6ff25b5cb227d98e533f331da833550a9785caab4612",
+  "Long_status_shop-4968ed7605/memories/long-status.md": "2234 898b0d08e4469b053120d35ea4e24844023111410d1680c0d45de1c5c1b0aa04",
+  "Long_status_shop-4968ed7605/memories/short-status.md": "134 8089929431e2de68fbcbdae81ed44b77aedf4e47e70c50add34268f57f5ec629",
+  "Long_titles_shop-2ff8b28164/decisions.md": "13537 10221b6b502a643c9ef81b27f5637dd27186a458caba208407549e637935b2af",
+  "NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN-6f233e8f4e/decisions.md": "26447 a1923b11fd1ad0fa6d28dd58c5d94615c7e781b408cc39bb64d1a9cffccc9d5e",
+  "NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN-6f233e8f4e/memories/one.md": "110 5517fb950e322df4750144dbdcd2f5d2eb5e89ecf1ebe5ffebd76a8543800efd",
+  "Old_notes_shop-8771792e70/memories/api-host.md": "143 052f8d525a32a7306428cf493bacb050a2b0434d8e3ca8ad03efe5c7ee373294",
+  "Old_notes_shop-8771792e70/memories/ninety-days.md": "133 8ef3e4772b44bfd19745b8a4c5ebb0b0a6bd91b5c53a2c82979627111530980f",
+  "Old_notes_shop-8771792e70/memories/port-taken.md": "151 d3d671a6e6d38c652eaf9cb6b2de8f740dd8cef99a2bb84df1186264b7123d78",
+  "Old_notes_shop-8771792e70/memories/undated.md": "83 9e34adaaf4e2cb1ae8ad56fc307edb1ae12be9221106604bceeccfed446aae7b",
+  "Small_shop-30cc638f26/decisions.md": "637 c9467058c8e0e82cbe79cdd914afc09f85b60dae0c704a52a77fb25a04abc664",
+  "Small_shop-30cc638f26/memories/cold-cache.md": "148 e95bdc9de326ebf355282185745a3c57dded2f28de7096529515b34cd3422b26",
+  "Small_shop-30cc638f26/memories/image-sizes.md": "179 8adfce92823fb469e1ecabde0002241bad485c2e520244ce75fa41cfc96f067e",
+  "Status_shop-235a31de4e/memories/checkout-move.md": "187 853a600e060e8c6bc2bde6f7126e507903f7a8d1eea7b1ad3dec03eb51c62534",
+  "Status_shop-235a31de4e/memories/design-review.md": "144 5a76d4eb627f6fe03543cb786f29c0ba097a7ed6e0c659951d782c3f627192a5",
+  "Status_shop-235a31de4e/memories/fourth-status.md": "142 36fc2c19f1f40b12836f2a427f7c5899b8d5a747a173ca43b0a228ccf0c0d0d5",
+  "Status_shop-235a31de4e/memories/no-date.md": "82 524262b19cb05730e3854c53c1ba79dc1a83818aaeabddc29a02be326a361c24",
+  "Status_shop-235a31de4e/memories/old-status.md": "134 83df3412d4f3a159d5ae24db4e8cf5b82b1a867889f1424772264e06d47505fa",
+  "Status_shop-235a31de4e/memories/search-index.md": "178 31e39fe4ccc9bf93e0acdbe11e85a7606edc0959331f1d5fae8851356c74f151",
+  "Wielki_sklep_Wielki_sklep_Wielki_sklep_Wielki_sklep_Wielki_sklep_Wielki_sklep_Wi-12522b8e86/decisions.md": "18752 0dd92c509015448d76535447d36f71f59b1d25cc7e186067b2a7d06b43aa7ceb",
+  "Wielki_sklep_Wielki_sklep_Wielki_sklep_Wielki_sklep_Wielki_sklep_Wielki_sklep_Wi-12522b8e86/memories/status-1.md": "2666 6e82470353f60220e1859cf3ef0917b6f602c21ba700faf48c953d897c790fbe",
+  "Wielki_sklep_Wielki_sklep_Wielki_sklep_Wielki_sklep_Wielki_sklep_Wielki_sklep_Wi-12522b8e86/memories/status-2.md": "2666 3de1db688935985bf78d73bfb381fecbc278bf783fabf4f012ee1099dbb3d79c",
+  "Wielki_sklep_Wielki_sklep_Wielki_sklep_Wielki_sklep_Wielki_sklep_Wielki_sklep_Wi-12522b8e86/memories/status-3.md": "2666 c0ae6fdf3c606c7bf5a1b941c90d3d42747d3e693d5848dee83a48096b2b42ea",
+  "Wielki_sklep_Wielki_sklep_Wielki_sklep_Wielki_sklep_Wielki_sklep_Wielki_sklep_Wi-12522b8e86/memories/status-4.md": "2666 f139bc511f4e72736b8a23c7571b52d1ace0901c8d7d0847b42f07a933a25f0f",
+  "Wielki_sklep_Wielki_sklep_Wielki_sklep_Wielki_sklep_Wielki_sklep_Wielki_sklep_Wi-12522b8e86/memories/status-5.md": "2666 d5545794cdc86d5e98a16c45cc2269ed3b5cfeebdf4cf49fcbe1816bf63f6220",
+  "Wordy_shop-2c1282f253/decisions.md": "5256 0da6f1097d56d2287f549b6a7cbee573bd79dab93e06fc2fb82b23339ee9c325",
+  "Wordy_shop-2c1282f253/memories/note-1.md": "279 7db994771fedb94915c7b67423b0260a6514e34ee4e63031f648b6b07b6bce90",
+  "Wordy_shop-2c1282f253/memories/note-10.md": "280 4b8737a21a0485c77ab0d0811a949dfac8d3bc875145aed5d56769c0722635a1",
+  "Wordy_shop-2c1282f253/memories/note-11.md": "280 d06bf431902e28cc753a1e87d20e091c07f8eccaa81c8374d0505a3aec583b9c",
+  "Wordy_shop-2c1282f253/memories/note-12.md": "280 9b73ca7ca556d1dcf77aea84f787f8bae641823cf255d3f3e637c37a1408e23b",
+  "Wordy_shop-2c1282f253/memories/note-13.md": "280 c659e465350025d118061c66d691db987024560ebe1ff2db75ba7ba4cbb016ff",
+  "Wordy_shop-2c1282f253/memories/note-14.md": "280 c2a447b690a3afe4d524243964b30aa101289d37fed2501d8c68a829d4fca87e",
+  "Wordy_shop-2c1282f253/memories/note-15.md": "280 f7fbe21507bba6ad3c230aa86d21ff283ac623255bb9a8d5a2b51c2684ba4edf",
+  "Wordy_shop-2c1282f253/memories/note-16.md": "280 caf61af3367d42839b86484524e9f2be12db0afb8152213f647d7eae4e78263e",
+  "Wordy_shop-2c1282f253/memories/note-17.md": "280 dac50161b84831606d67619f22ed06c4497437d57f2222aa6dd9104e085f115e",
+  "Wordy_shop-2c1282f253/memories/note-18.md": "280 6ebf786579f93eab30306a8fb8420c97bdae803d6c5337f157013566deb3ceb4",
+  "Wordy_shop-2c1282f253/memories/note-19.md": "280 13c802280fe90e75ab8b573c72e8197f9bf09b0bff82f1eced2cc8774dc91928",
+  "Wordy_shop-2c1282f253/memories/note-2.md": "279 305ef876d99f409a767e45aa7cd0f93c228b8149949c30bc88b4dc0f394cc3ef",
+  "Wordy_shop-2c1282f253/memories/note-20.md": "280 80ddf5f8b546742667d7a5d4a3a4101cf0c523ef5f7e7729519a234a06296973",
+  "Wordy_shop-2c1282f253/memories/note-21.md": "280 796bc815bd2b3a50f2ead114b4c177c78494362a8b81f2f82e46e6d3d0fa96ee",
+  "Wordy_shop-2c1282f253/memories/note-22.md": "280 1919de2745b3f2801b7c8984991e30674adc56383d24d33af5c0b649c9c6bef5",
+  "Wordy_shop-2c1282f253/memories/note-23.md": "280 deca63add1027f3d11a4d88386991ce63642adab29adb0b8293cbd96ebcaab8f",
+  "Wordy_shop-2c1282f253/memories/note-24.md": "280 fa5a6ea93ff15ae20cb3567e14eec25ce2c17fd8a0ebfc5647bb481ac45a9729",
+  "Wordy_shop-2c1282f253/memories/note-25.md": "280 5f8f1e107e905b4ecd55bf7dc8e1e5fca0899f50621df01a977164fda2037e33",
+  "Wordy_shop-2c1282f253/memories/note-26.md": "280 9e6c829bdd076819deccd76f72a96939ef3a1301ad20337c2b9a21eb656f75b1",
+  "Wordy_shop-2c1282f253/memories/note-27.md": "280 eb59fbfcace6f63605da3dfee673a3e23e02d8d7fb576f37f918c0c6696cf23a",
+  "Wordy_shop-2c1282f253/memories/note-28.md": "280 1478a7145365b42aa02761893d19c79eb11c7aa534d8741e652354b2c5a8dc70",
+  "Wordy_shop-2c1282f253/memories/note-29.md": "280 603a7c8b9746720eb9d1500b9099e645ddb862b01dbbb3c0a06d0508c7a4e513",
+  "Wordy_shop-2c1282f253/memories/note-3.md": "279 dd313dfeac402a4a6ed01fce3f99eb6eb28dea09a4080610e385f0c7c1a11e14",
+  "Wordy_shop-2c1282f253/memories/note-30.md": "280 60fb83afd9ba425a4d58fd2d4b9131fb25fa5f7043223180fc92e4579ce34df0",
+  "Wordy_shop-2c1282f253/memories/note-31.md": "280 1b6715517d1d6328f79c58202b33d75703f6a67487ea7cd276a088a11ee4b7eb",
+  "Wordy_shop-2c1282f253/memories/note-32.md": "280 761d3016e16382dbe17847810507c8ac263b7053acde3e753fc3d8007ed0eeca",
+  "Wordy_shop-2c1282f253/memories/note-33.md": "280 aa869a372f954d11a2fcafa53750723f001064eec6c947c89d04130328171741",
+  "Wordy_shop-2c1282f253/memories/note-34.md": "280 08235eaa80cd252497e2a2d75910fe48eb3f4e623d9a8e13452c330c2886373b",
+  "Wordy_shop-2c1282f253/memories/note-35.md": "280 9bd179639a8dd3b03477e2ce7603b4638c90cbdf40deae421dec6852264807a5",
+  "Wordy_shop-2c1282f253/memories/note-36.md": "280 5a33415564756d438cb450941d635494bd55768652bdb447f91d9e0e42200410",
+  "Wordy_shop-2c1282f253/memories/note-37.md": "280 8ca9d33dbc8fcc0a9fb3c3e70e314b7615cf358d67b093e39e38365922f22b54",
+  "Wordy_shop-2c1282f253/memories/note-38.md": "280 a9ba69862a0542c96cdd97b9fb6c5eeae6a401359f70f050570bce2a25cddcbb",
+  "Wordy_shop-2c1282f253/memories/note-39.md": "280 96afcc695d56aa15089c150894f428d18262947fa19dea3cdb35217a39ab1fb8",
+  "Wordy_shop-2c1282f253/memories/note-4.md": "279 c8254ceea724cab7450e491af3d4f06d16351d4e164b3cbd3ee5a46f88839dea",
+  "Wordy_shop-2c1282f253/memories/note-40.md": "280 081b18948b9a92e862f3fe1f71780a7dc11d51df24b6584402ce17dadb434db6",
+  "Wordy_shop-2c1282f253/memories/note-41.md": "280 f2e86fce0a1096b0865999891ebb1e01b26df3fe9fd4aba93224e60f4d9d600d",
+  "Wordy_shop-2c1282f253/memories/note-42.md": "280 3fe6f3e8caa550a2d7feee3cebd16ded21d9cdfb0c93a88467ad9b691eecf04b",
+  "Wordy_shop-2c1282f253/memories/note-43.md": "280 a924201a01c6e8e70c92a13b733579dcd25589010929c9c1e9bfe9a3ad0594ef",
+  "Wordy_shop-2c1282f253/memories/note-44.md": "280 9278ceab9c30aa3421d2da79b47184001585cc5f18bd59c3d33a35e3b7c63d82",
+  "Wordy_shop-2c1282f253/memories/note-45.md": "280 20cde997ca01f69e623f94a9b46a1db55645031f88b5e15e8bd8b6b24cce612c",
+  "Wordy_shop-2c1282f253/memories/note-46.md": "280 1297886d63c225c08b4de6cc29eca90874b92a906ad56c9ac5171c3298dfd702",
+  "Wordy_shop-2c1282f253/memories/note-5.md": "279 f419c69ff91497ab691b8e80374a6c5e288b2cadf1d3f7a23bbf5c3a34ffdfe7",
+  "Wordy_shop-2c1282f253/memories/note-6.md": "279 756fdd1c5a6a68aa0676548a9ccb19a0601c2b37ad25f0782df5ec045743d040",
+  "Wordy_shop-2c1282f253/memories/note-7.md": "279 43ca657629f86446183c027fe58b57ae665136cf2438cb0d5fa47528dc667460",
+  "Wordy_shop-2c1282f253/memories/note-8.md": "279 fe207849a4279c2a7cb0614e2c4606de94a1852cf2737fc8fe774a3bc9df912c",
+  "Wordy_shop-2c1282f253/memories/note-9.md": "279 ae1db80b638939e903666d82709a8d26e52a10f574948bd1e6c6b8a8445874cb",
+  "example.com_example_shop-c255ce2470/changes.json": "46087 95b7862c17b8d9bc9c2879c31cdffbeffa0a849c18007ea4a5f86b77e37a2d77",
+  "example.com_example_shop-c255ce2470/decisions.md": "412 873f3899b5e2206326502dc9ae0cfd955a39d2f7409e9678df1d23b37f147707"
+ }
+}

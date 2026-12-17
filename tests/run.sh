@@ -2,7 +2,7 @@
 # Runs every test suite with bun. Exits non-zero if any suite fails.
 cd "$(dirname "$0")" || exit 1
 status=0
-for suite in main limits refresh date-import fixes undo-record rollout provider-memory block hints secrets preview split; do
+for suite in main limits refresh refresh-safety date-import fixes undo-record rollout provider-memory block hints secrets preview split group-store groups group-open group-access usage group-share group-block group-joined group-panel groups-screen group-e2e; do
   echo "== $suite"
   bun "$suite.ts" || status=1
 done

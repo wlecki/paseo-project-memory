@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.0.0
+
+- The plugin is now called **Agent Memory**. Your install, your data and the tool names stay the same. The panel is now called **Memory**, and the settings have two screens: **General** and **Groups**. The switch **Share project memory with background agents** is now **Give memory to background agents**.
+- Put projects in a group to share notes between them. Make a group in Settings → Agent Memory → Groups. Until you do, your notes and what agents get from them stay as they were.
+- Share a note or decision with **Share with group**, in the Memory panel or on the chat row of a save. You edit a copy, then see the exact text and which projects will see it before you save. You can also add a note straight to the group.
+- Agents in the group's projects see the shared notes in new sessions and with the read tool. Only you can add, change or delete them. Agents in other projects get nothing from the group.
+- The group's notes have Edit, Delete and Undo in the panel. If old text has to go for good, turn on **Also erase the old text** when you edit or delete. That removes it from the plugin's files, but not from chats where an agent already read it.
+- The Groups screen counts how many new chats got the shared notes, and how many notes were opened or found by a search. It stores only counts.
+- If you turned on **Refresh idle agents when memory changes**, a change in a group can reopen idle agents in all its projects.
+- The same setting now checks an agent once more right before reopening it, so it doesn't interrupt a turn that just started.
+- Groups aren't a wall between projects: an agent that can read files on your computer can read every group. The check for secrets can't spot things like client names, so read the text before you share it.
+
 ## 1.5.0 (2026-12-16)
 
 - Open **What agents see** in the Project memory panel to preview the exact text a new session gets, see why each entry is there and how much space it takes, and check what didn't fit. You can also see what the read tool returns and which open sessions have older memory.

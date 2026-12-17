@@ -159,7 +159,7 @@ export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
           <View style={styles.entry}>
             {switchRow(
               "backgroundAgents",
-              "Share project memory with background agents",
+              "Give memory to background agents",
               "Applies from the next session. Subagents can only read memory.",
             )}
           </View>
@@ -168,7 +168,7 @@ export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
             {switchRow(
               "autoRefresh",
               "Refresh idle agents when memory changes",
-              "Reopening a chat removes plugin rows, including Undo, and can stop background work Paseo can’t see.",
+              "Reopening a chat removes plugin rows, including Undo, and can stop background work Paseo can’t see. A change in a group can reopen idle agents in all its projects.",
             )}
             <Pressable
               accessibilityRole="button"
@@ -200,7 +200,7 @@ export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
       <View style={styles.section}>
         <Text accessibilityRole="header" style={styles.heading}>Disable provider-native memory</Text>
         <Text style={styles.hint}>
-          Turn on a switch to disable that provider’s own memory in future sessions with project memory.
+          Turn on a switch to disable that provider’s own memory in future sessions that use this plugin.
         </Text>
         <View style={styles.panel}>
           <View style={styles.entry}>

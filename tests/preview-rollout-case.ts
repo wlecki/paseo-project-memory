@@ -25,5 +25,9 @@ registerSessionHook({ addHook: (_name: string, hook: any) => { open = hook; retu
 const request = { agentId: "a1", workspaceId: "ws1", provider: "claude", cwd: "/work/shop-copy", reason: "create", purpose: "interactive", background: false, tools: [], env: {} };
 const opened = await open({ request }, { paseo });
 const preview = await makePreviewHandler(settingsFor("careful"))({ workspaceId: "ws1" }, { paseo });
-console.log(JSON.stringify({ hook: opened?.appendSystemPrompt ?? null, preview }));
+const groups = await import(root + "/server/groups.ts");
+const { makeGetWorkspaceGroupHandler } = await import(root + "/server/group-handlers.ts");
+await groups.createGroup({ id: "example-sites", name: "Example sites", about: "", projectIds: ["p1"] }, [{ projectId: "p1", key: "shop", name: "Shop", rootPath: "/work/shop" }]);
+const group = await makeGetWorkspaceGroupHandler(settingsFor("careful"))({ workspaceId: "ws1" }, { paseo } as any);
+console.log(JSON.stringify({ fit: group.notes.fit ?? null, hook: opened?.appendSystemPrompt ?? null, preview }));
 process.exit();

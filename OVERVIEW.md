@@ -1,59 +1,27 @@
-Project memory gives every agent in a project the same picture: what was decided and why, what's going on right now, and the traps to avoid. It works across providers, so Claude, Codex and Pi agents in the same project all see it.
+New agents don't know what you decided yesterday, or which problem the last agent hit. Agent Memory keeps that in one place per project, for Claude Code, Codex and Pi.
 
 **How it works**
 
-When an agent's session opens, the plugin adds the project's memory to its system prompt and gives it three tools: `project_memory_read`, `project_memory_save` and `project_memory_remove`. Each save shows up in that agent's chat with Undo and Edit. If the change went through but the plugin couldn't save its undo record, the agent and chat row say so.
+- A new session starts with recent status notes, a list of the other notes, and the newest decisions with their reasons. Agents open the rest with a tool.
+- Agents save decisions you make, facts they checked, unfinished work and problems they hit.
+- Rules, like how to build or test, go in the project's `AGENTS.md`. Agents are told to create it if it's missing.
 
-**Setup**
+**Groups**
 
-- Paseo 0.17.5 or newer, with plugins enabled.
-- Codex agents need Codex 0.121 or newer.
+Put projects in a group to share notes between them. You edit a copy, then check the exact text and who will see it before you save. Only you can change shared notes.
 
-**What it holds**
+**You stay in control**
 
-- **Decisions:** a choice you settled, with a one-line reason and optional details.
-- **Memories:** small notes. Each one is a context fact, the status of unfinished work, or a gotcha an agent ran into.
-- Rules (how to build, test, commit or deploy) don't go here. Agents add them to the project's `AGENTS.md`, where every tool and teammate sees them. If the project has no `AGENTS.md`, agents are told to create one, plus a `CLAUDE.md` that imports it for Claude Code. That's the only change to your repo the plugin asks for, and it shows up like any other file change.
-
-**How agents use it**
-
-- When a session opens, the agent gets up to 3 recent status notes in full, a one-line index of the other memories, and the newest decisions with their reasons. A few older decisions follow by title only. Entries with more to read are marked "(+ details)", and the agent reads them with `project_memory_read` before it works on their topic.
-- Notes and decisions can link each other with `[[id]]`. Reading an entry also lists what it links to and what links to it.
-- Agents save decisions you settle (unless the project keeps its own decision records, then they write them there), facts they verified, the state of work they stop halfway, and gotchas they actually hit.
-- Similar entries are caught before saving, so agents update a note instead of adding a second one.
-- Saves and edits that seem to contain a password, token or private key are refused. The check knows common formats only, so it can miss some.
-- After a save, agents get short hints, for example when a description names a topic instead of stating the fact, or a link points to nothing. Hints never block a save.
-- Subagents can read the memory but can't change it.
-
-**Staying small**
-
-- What's loaded every time is limited to 12 KB, and a project's memory files to 64 KB. Past that, saves that add more are refused until something is merged, shortened or removed.
-- Status notes not updated for 7 days are marked "not confirmed" but still shown in full. After 30 days they're stale and only listed in the index. Context notes and gotchas not updated for 90 days are marked "not confirmed since" their month on their index line, but are never hidden. The panel lists all of these for review, and "Still true" keeps one current.
-
-**Panel**
-
-In **Entries**, you can edit or delete notes and decisions, undo recent changes and check the budget. The panel warns you if it couldn't save an undo record. If you added a Git remote, it also points out notes that are missing from the current folder but still in the old one, without moving them.
-
-Open **What agents see** in the Project memory panel to see the exact text a new session gets, why each entry is there, its size and what didn't fit. For agents that only get the tools, you can preview the result of calling `project_memory_read` without arguments.
-
-The tab lists open sessions across the project and flags older memory. It skips background agents. After a plugin or daemon restart, it can't tell which version a session has until the session reopens.
-
-**Settings**
-
-- **Save policy.** Careful (default): agents save only the things listed above. Liberal: agents save anything they find useful.
-- **Disable provider-native memory.** Choose Claude Code, Codex or both. Both switches default to off. Saved Claude Code choices still apply. The Codex switch requires `/bin/sh` on the host. Paseo can’t open the session if another plugin selects a different launch wrapper. Existing chat history can still contain previously loaded memories.
-- **Share project memory with background agents.** On by default. Agents Paseo hides from the UI get memory too.
-- **Refresh idle agents when memory changes.** Off by default. See the limits below.
-- **Limit to some projects.** Optional. A `rollout.json` file in the plugin's data folder can limit memory to listed projects or folders, which is useful for trying the plugin out first. Without it, every project gets memory. The plugin reads it at start, so reload the plugin after changing it. The README shows the format.
-
-**Data**
-
-- One folder per project in `plugin-data/project-memory/` inside the Paseo home on the daemon machine (`~/.paseo` unless `PASEO_HOME` is set): `decisions.md` and one Markdown file per memory. All workspaces and worktrees of a project share the same folder. The plugin never writes to your repo itself, and you can edit the files by hand.
-- Memory is sent to the agent's provider as part of its system prompt and in tool results.
+- Each agent save shows up in its chat with Undo and Edit.
+- The Memory panel lists all notes and recent changes. **What agents see** shows the exact text a new session gets.
+- Subagents can only read memory.
+- Notes are Markdown files on the daemon's machine. The plugin itself never writes to your repo.
 
 **Limits**
 
-- ACP providers don't support added system instructions, so they only get the tools (tested with GitHub Copilot). Claude Code, Codex and Pi get both.
-- Running agents see changes at their next session start. The refresh setting reopens idle agents right away instead. A reopen reloads the chat from the provider's history, so plugin rows such as the Undo rows disappear, and it can stop background work the provider doesn't report to Paseo, for example Claude Code subagents.
-- "Open folder" runs on the daemon machine and doesn't work on Windows.
-- Moving a non-git project folder starts a new memory, because the key includes the path.
+- Needs Paseo 0.17.5 or newer, and Codex 0.121 or newer for Codex agents.
+- Memory goes to the agent's model provider.
+- Some agents, like GitHub Copilot, only get the tools. They see no memory until they call the read tool.
+- An open session keeps its old prompt until it starts again, unless you turn on refresh.
+- Groups aren't a wall: an agent that can read files on your computer can read every group.
+- Saves that look like they contain a secret are refused, but the check knows common formats only. It can't spot client names.

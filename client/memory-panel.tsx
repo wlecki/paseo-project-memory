@@ -1,7 +1,7 @@
 import { type PluginWorkspacePanelProps, useRpc, useSubscription } from "@getpaseo/plugin/client";
 import { Icon, Loading, Markdown, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import {
   DECISION_DETAILS_MAX,
@@ -24,9 +24,14 @@ import {
   updateMemoryRpc,
   watchMemorySubscription,
 } from "../shared/memory";
+import type { GroupEntry } from "../shared/groups";
+import { EntryDialogs, useEntryDialogs } from "./entry-dialog";
 import { MEMORY_TYPES, changeLabel, errorMessage, formatAge, formatKb, formatStatusAge, formatWhen, oneLine } from "./format";
+import { canShareEntry } from "./group-format";
+import { GroupSection, useWorkspaceGroup } from "./group-section";
+import { Expandable, GroupBoundary, SectionTitle, SmallButton, showChangeToast } from "./panel-ui";
 import { Preview } from "./preview";
-import { memoryQueryKey, refreshMemory } from "./query";
+import { memoryQueryKey, refreshMemory, type SavedEntry } from "./query";
 
 type Theme = PluginWorkspacePanelProps["theme"];
 
@@ -181,40 +186,22 @@ interface Shared {
   workspaceId: string;
   styles: Styles;
   theme: Theme;
+  /** Opens the share dialog. Null when the project isn't in a group. */
+  onShare: ((item: GroupEntry) => void) | null;
 }
 
-function SmallButton({
-  styles,
-  theme,
-  icon,
-  label,
-  accessibilityLabel,
-  danger,
-  disabled,
-  onPress,
-}: {
-  styles: Styles;
-  theme: Theme;
-  icon: string;
-  label: string;
-  accessibilityLabel: string;
-  danger?: boolean;
-  disabled?: boolean;
-  onPress: () => void;
-}) {
+/** "Share with group", for the entries that can be shared. */
+function ShareButton({ styles, theme, onShare, item }: Pick<Shared, "styles" | "theme" | "onShare"> & { item: GroupEntry }) {
+  if (!onShare || !canShareEntry(item)) return null;
   return (
-    <Pressable
-      hitSlop={8}
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel}
-      accessibilityState={{ disabled: !!disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={[styles.button, disabled ? { opacity: 0.5 } : null]}
-    >
-      <Icon name={icon} size={12} color={danger ? theme.colors.statusDanger : theme.colors.foreground} />
-      <Text style={danger ? styles.dangerText : styles.buttonText}>{label}</Text>
-    </Pressable>
+    <SmallButton
+      styles={styles}
+      theme={theme}
+      icon="Share2"
+      label="Share with group"
+      accessibilityLabel={`Share ${item.entry.id} with the group`}
+      onPress={() => onShare(item)}
+    />
   );
 }
 
@@ -292,15 +279,7 @@ function TypeSelector({
 
 function useRefresh(workspaceId: string) {
   const queryClient = useQueryClient();
-  return () => refreshMemory(queryClient, workspaceId);
-}
-
-function showChangeToast(toast: ReturnType<typeof useToast>, undoSaved: boolean | undefined, message: string) {
-  if (undoSaved === false) {
-    toast.show("Change saved, but it can't be undone.", { variant: "warning" });
-  } else {
-    toast.show(message, { variant: "success" });
-  }
+  return (saved?: SavedEntry) => refreshMemory(queryClient, workspaceId, saved);
 }
 
 function useDelete(workspaceId: string, kind: "memory" | "decision", id: string) {
@@ -317,43 +296,6 @@ function useDelete(workspaceId: string, kind: "memory" | "decision", id: string)
   });
 }
 
-/** A row that opens on press to show more. */
-function Expandable({
-  styles,
-  theme,
-  open,
-  onToggle,
-  label,
-  head,
-  children,
-}: {
-  styles: Styles;
-  theme: Theme;
-  open: boolean;
-  onToggle: () => void;
-  label: string;
-  head: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <View style={styles.entry}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        accessibilityState={{ expanded: open }}
-        onPress={onToggle}
-        style={styles.entryHead}
-      >
-        <View style={styles.chevron}>
-          <Icon name={open ? "ChevronDown" : "ChevronRight"} size={14} color={theme.colors.foregroundMuted} />
-        </View>
-        <View style={styles.entryHeadBody}>{head}</View>
-      </Pressable>
-      {open ? <View style={styles.expanded}>{children}</View> : null}
-    </View>
-  );
-}
-
 /** Status: unconfirmed or stale. Context and gotcha: old (more than OLD_NOTE_DAYS). */
 type Review = "unconfirmed" | "stale" | "old" | null;
 
@@ -362,7 +304,7 @@ function reviewAge(entry: MemoryEntry, review: Review, now: number): string {
   return entry.type === "status" ? formatStatusAge(entry.updated, review, now) : "";
 }
 
-function MemoryRow({ workspaceId, styles, theme, entry, review, now }: Shared & { entry: MemoryEntry; review: Review; now: number }) {
+function MemoryRow({ workspaceId, styles, theme, onShare, entry, review, now }: Shared & { entry: MemoryEntry; review: Review; now: number }) {
   const toast = useToast();
   const refresh = useRefresh(workspaceId);
   const update = useRpc(updateMemoryRpc);
@@ -482,12 +424,13 @@ function MemoryRow({ workspaceId, styles, theme, entry, review, now }: Shared & 
           disabled={deleteMutation.isPending}
           onPress={() => deleteMutation.mutate()}
         />
+        <ShareButton styles={styles} theme={theme} onShare={onShare} item={{ kind: "memory", entry }} />
       </View>
     </Expandable>
   );
 }
 
-function DecisionRow({ workspaceId, styles, theme, entry }: Shared & { entry: DecisionEntry }) {
+function DecisionRow({ workspaceId, styles, theme, onShare, entry }: Shared & { entry: DecisionEntry }) {
   const toast = useToast();
   const refresh = useRefresh(workspaceId);
   const update = useRpc(updateDecisionRpc);
@@ -625,6 +568,7 @@ function DecisionRow({ workspaceId, styles, theme, entry }: Shared & { entry: De
           disabled={deleteMutation.isPending}
           onPress={() => deleteMutation.mutate()}
         />
+        <ShareButton styles={styles} theme={theme} onShare={onShare} item={{ kind: "decision", entry }} />
       </View>
     </Expandable>
   );
@@ -729,14 +673,6 @@ function ChangeLine({
   );
 }
 
-function SectionTitle({ styles, children }: { styles: Styles; children: string }) {
-  return (
-    <Text style={styles.sectionTitle} accessibilityRole="header">
-      {children}
-    </Text>
-  );
-}
-
 export function MemoryPanel({ theme, layout, workspaceId }: PluginWorkspacePanelProps) {
   const styles = useStyles(theme, layout.compact);
   const toast = useToast();
@@ -769,8 +705,17 @@ export function MemoryPanel({ theme, layout, workspaceId }: PluginWorkspacePanel
     onError: (error) => toast.error(errorMessage(error, "Could not open the memory folder.")),
   });
 
+  const groupQuery = useWorkspaceGroup(workspaceId);
+  const dialogs = useEntryDialogs();
+
   const data = memoryQuery.data;
-  const shared: Shared = { workspaceId, styles, theme };
+  const membership = groupQuery.data?.status === "member" && groupQuery.data.notes.status === "ready" ? groupQuery.data.group : null;
+  const shared: Shared = {
+    workspaceId,
+    styles,
+    theme,
+    onShare: membership && ((item) => dialogs.open({ mode: "share", group: membership, item })),
+  };
 
   const groups = useMemo(() => {
     const memories = data?.memories ?? [];
@@ -824,7 +769,7 @@ export function MemoryPanel({ theme, layout, workspaceId }: PluginWorkspacePanel
       <View style={styles.header}>
         <View style={styles.headerBody}>
           <Text style={styles.headerTitle} numberOfLines={1}>
-            {data?.project.name ?? "Project memory"}
+            {data?.project.name ?? "Memory"}
           </Text>
           {data ? (
             <Text
@@ -838,7 +783,7 @@ export function MemoryPanel({ theme, layout, workspaceId }: PluginWorkspacePanel
         <Pressable
           hitSlop={8}
           accessibilityRole="button"
-          accessibilityLabel="Refresh project memory"
+          accessibilityLabel="Refresh memory"
           onPress={() => void refresh()}
           style={styles.iconButton}
         >
@@ -877,7 +822,7 @@ export function MemoryPanel({ theme, layout, workspaceId }: PluginWorkspacePanel
       {/* Hidden, not removed, so switching tabs keeps an unsaved edit. */}
       <View style={tab === "entries" ? styles.pane : styles.paneHidden}>
         {memoryQuery.isError ? (
-          <Text style={styles.error}>{errorMessage(memoryQuery.error, "Could not load project memory.")}</Text>
+          <Text style={styles.error}>{errorMessage(memoryQuery.error, "Could not load memory.")}</Text>
         ) : null}
         {/* A failed refresh keeps the list, and any unsaved edit in it. */}
         {!data ? (
@@ -907,7 +852,7 @@ export function MemoryPanel({ theme, layout, workspaceId }: PluginWorkspacePanel
             ) : null}
             {!data.hookEnabled ? (
               <Text style={styles.notice}>
-                This project is left out in rollout.json, so its agents don't get project memory. You can still edit it here.
+                This project is left out in rollout.json, so its agents don't get any memory. You can still edit it here.
               </Text>
             ) : null}
             {needsReview ? (
@@ -1000,6 +945,34 @@ export function MemoryPanel({ theme, layout, workspaceId }: PluginWorkspacePanel
                 ))}
               </View>
             ) : null}
+            <GroupBoundary
+              fallback={(retry) => (
+                <View>
+                  <Text style={styles.notice}>Could not show the group's notes.</Text>
+                  <View style={[styles.actions, { paddingHorizontal: styles.pad }]}>
+                    <SmallButton
+                      styles={styles}
+                      theme={theme}
+                      icon="RefreshCw"
+                      label="Try again"
+                      accessibilityLabel="Try showing the group's notes again"
+                      onPress={retry}
+                    />
+                  </View>
+                </View>
+              )}
+            >
+              <GroupSection
+                workspaceId={workspaceId}
+                styles={styles}
+                theme={theme}
+                compact={layout.compact}
+                now={now}
+                query={groupQuery}
+                openDialog={dialogs.open}
+                onChanged={() => void refresh()}
+              />
+            </GroupBoundary>
           </ScrollView>
         )}
       </View>
@@ -1008,6 +981,15 @@ export function MemoryPanel({ theme, layout, workspaceId }: PluginWorkspacePanel
           <Preview workspaceId={workspaceId} theme={theme} styles={styles} />
         </View>
       ) : null}
+      <GroupBoundary fallback={() => <Text style={styles.notice}>Could not show the dialog.</Text>}>
+        <EntryDialogs
+          workspaceId={workspaceId}
+          theme={theme}
+          compact={layout.compact}
+          dialogs={dialogs}
+          onChanged={(saved) => void refresh(saved)}
+        />
+      </GroupBoundary>
     </View>
   );
 }

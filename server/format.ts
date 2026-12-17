@@ -7,8 +7,9 @@ import {
   type MemoryEntry,
   type MemoryType,
 } from "../shared/memory";
+import { GROUP_NOTE_ID_PATTERN } from "../shared/groups";
 
-/** One project's memory, as loaded from its folder. */
+/** One project's or group's memory, as loaded from its folder. */
 export interface MemoryDoc {
   name: string;
   key: string;
@@ -16,9 +17,11 @@ export interface MemoryDoc {
   decisions: DecisionEntry[];
   /** Next free decision number, so deleted ids are never reused. */
   nextDecision: number;
+  /** Groups only: next free note number. */
+  nextMemory?: number;
 }
 
-/** Highest decision number that still matches DECISION_ID_PATTERN. */
+/** Highest decision or group note number that still matches DECISION_ID_PATTERN. */
 export const MAX_ID_NUMBER = 999_999;
 // C0/C1 controls (newlines included), bidi overrides and zero-width characters.
 const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g;
@@ -45,8 +48,14 @@ export function normalizeBlock(text: string): string {
     .replace(/^\n+|\n+$/g, "");
 }
 
+/** Where a group entry applies, for the end of its line. Empty when that's all projects, and for project entries. */
+export function appliesMark({ applies }: { applies?: string }): string {
+  return applies ? ` (applies to: ${applies})` : "";
+}
+
+/** Never leaves half of a surrogate pair at the cut. */
 export function truncate(text: string, max: number): string {
-  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+  return text.length > max ? `${text.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, "")}…` : text;
 }
 
 /** Like truncate, but counts UTF-8 bytes and never splits a character. */
@@ -137,6 +146,18 @@ export function isMemoryFileId(id: string): boolean {
   return id.length <= MEMORY_ID_MAX && MEMORY_ID_PATTERN.test(id) && !DECISION_ID_PATTERN.test(id);
 }
 
+export function isGroupNoteId(id: string): boolean {
+  return GROUP_NOTE_ID_PATTERN.test(id);
+}
+
+/** The next m<number> id. The counter only goes up, so a deleted number never comes back. */
+export function allocateGroupNoteId(doc: MemoryDoc): string {
+  const next = doc.nextMemory ?? 1;
+  if (next > MAX_ID_NUMBER) throw new Error("No note ids left in this group.");
+  doc.nextMemory = next + 1;
+  return `m${next}`;
+}
+
 // Memory files
 
 const MEMORY_TYPES: readonly MemoryType[] = ["context", "status", "gotcha"];
@@ -169,9 +190,10 @@ export function titleFromId(id: string): string {
 
 /**
  * Parses memories/<id>.md. A file without frontmatter becomes a context memory titled from its
- * file name, with its first line as description. Unknown types become context.
+ * file name, with its first line as description. Unknown types become context. Group notes have
+ * no status type and no author, and only they have `applies`.
  */
-export function parseMemory(id: string, source: string): MemoryEntry {
+export function parseMemory(id: string, source: string, group = false): MemoryEntry {
   const text = source.replace(/^\ufeff/, "").replace(/\r\n?/g, "\n");
   const fields: Record<string, string> = {};
   let body = text;
@@ -184,7 +206,8 @@ export function parseMemory(id: string, source: string): MemoryEntry {
     body = text.slice(front[0].length);
   }
   body = normalizeBlock(body);
-  const type = MEMORY_TYPES.find((value) => value === fields.type?.toLowerCase()) ?? "context";
+  const known = MEMORY_TYPES.find((value) => value === fields.type?.toLowerCase()) ?? "context";
+  const type = group && known === "status" ? "context" : known;
   const firstLine = body.split("\n").find((line) => line.trim()) ?? "";
   return {
     id,
@@ -196,7 +219,8 @@ export function parseMemory(id: string, source: string): MemoryEntry {
     body,
     updated: fields.updated ?? "",
     created: fields.created ?? "",
-    by: fields.by || null,
+    by: group ? null : fields.by || null,
+    ...(group && fields.applies ? { applies: fields.applies } : {}),
   };
 }
 
@@ -210,6 +234,7 @@ export function renderMemory(entry: MemoryEntry): string {
   if (entry.updated) lines.push(`updated: ${fmValue(entry.updated)}`);
   if (entry.created) lines.push(`created: ${fmValue(entry.created)}`);
   if (entry.by) lines.push(`by: ${fmValue(entry.by)}`);
+  if (entry.applies) lines.push(`applies: ${fmValue(entry.applies)}`);
   lines.push("---", "");
   const body = normalizeBlock(entry.body);
   if (body) lines.push(body, "");
@@ -221,6 +246,8 @@ export function renderMemory(entry: MemoryEntry): string {
 /** `## [d3] Title` or `### [d3] Title`. A heading without an id gets a fresh one. */
 const DECISION_HEADING = /^#{2,3}[ \t]+(?:\[(d[0-9]{1,7})\][ \t]*)?(.*)$/;
 const FIELD_LINE = /^[-*][ \t]+(why|date|by|supersedes|superseded by)[ \t]*:(.*)$/i;
+/** Only group files have `applies`. In a project's file such a line is details text. */
+const GROUP_FIELD_LINE = /^[-*][ \t]+(why|date|by|supersedes|superseded by|applies)[ \t]*:(.*)$/i;
 const IDS_COMMENT = /<!--\s*ids:\s*d=(\d{1,7})\s*-->/;
 
 function parseIdList(value: string): string[] {
@@ -259,9 +286,10 @@ export interface ParsedDecisions {
 /**
  * Parses decisions.md. Lenient with hand edits: entries without an id, or with a duplicate id,
  * get a fresh one. Text before the first decision is dropped on the next write (the store keeps
- * a .bak copy when that happens).
+ * a .bak copy when that happens). Group decisions have no author and can't supersede each other,
+ * so those lines are ignored there.
  */
-export function parseDecisions(source: string): ParsedDecisions {
+export function parseDecisions(source: string, group = false): ParsedDecisions {
   const lines = source.replace(/^\ufeff/, "").replace(/\r\n?/g, "\n").split("\n");
   let nextDecision = 1;
   const pending: Array<{ entry: DecisionEntry; raw: string | undefined; detail: string[] }> = [];
@@ -297,7 +325,7 @@ export function parseDecisions(source: string): ParsedDecisions {
       continue;
     }
     if (inFields) {
-      const field = FIELD_LINE.exec(line);
+      const field = (group ? GROUP_FIELD_LINE : FIELD_LINE).exec(line);
       if (field) {
         const value = oneLine(field[2]);
         const entry = current.entry;
@@ -310,13 +338,16 @@ export function parseDecisions(source: string): ParsedDecisions {
             entry.date = DATE.test(value) ? value : "";
             break;
           case "by":
-            entry.by = value || null;
+            if (!group) entry.by = value || null;
             break;
           case "supersedes":
-            entry.supersedes = parseIdList(value);
+            if (!group) entry.supersedes = parseIdList(value);
             break;
           case "superseded by":
-            entry.supersededBy = parseIdList(value)[0] ?? null;
+            if (!group) entry.supersededBy = parseIdList(value)[0] ?? null;
+            break;
+          case "applies":
+            if (value) entry.applies = value;
             break;
         }
         continue;
@@ -338,7 +369,7 @@ export function parseDecisions(source: string): ParsedDecisions {
   }
   const doc = { nextDecision, decisions: pending.map((item) => item.entry) };
   for (const entry of doc.decisions) {
-    if (!entry.id) entry.id = allocateDecisionId(doc);
+    if (!entry.id) entry.id = allocateDecisionId(doc, used);
   }
   cleanLinks(doc.decisions);
   return doc;
@@ -359,8 +390,11 @@ function clampCounter(value: number): number {
   return Number.isFinite(value) && value >= 1 && value <= MAX_ID_NUMBER ? value : 1;
 }
 
-export function allocateDecisionId(doc: { nextDecision: number; decisions: DecisionEntry[] }): string {
-  const used = new Set(doc.decisions.map((entry) => entry.id));
+/** Pass `used` when you need many ids, so the decisions aren't listed again for each one. */
+export function allocateDecisionId(
+  doc: { nextDecision: number; decisions: DecisionEntry[] },
+  used = new Set(doc.decisions.map((entry) => entry.id)),
+): string {
   while (used.has(`d${doc.nextDecision}`)) doc.nextDecision += 1;
   if (doc.nextDecision > MAX_ID_NUMBER) throw new Error("No decision ids left; renumber decisions.md by hand.");
   const id = `d${doc.nextDecision}`;
@@ -385,6 +419,7 @@ export function renderDecisions(doc: MemoryDoc): string {
     if (decision.by) out.push(`- by: ${oneLine(decision.by)}`);
     if (decision.supersedes.length) out.push(`- supersedes: ${decision.supersedes.join(", ")}`);
     if (decision.supersededBy) out.push(`- superseded by: ${decision.supersededBy}`);
+    if (decision.applies) out.push(`- applies: ${oneLine(decision.applies)}`);
     const details = decision.details ? escapeDetails(normalizeBlock(decision.details)) : "";
     if (details) out.push("", details);
   }

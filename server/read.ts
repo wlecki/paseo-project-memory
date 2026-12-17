@@ -1,21 +1,25 @@
 import type { DecisionEntry, MemoryEntry, MemoryType } from "../shared/memory";
+import { groupEntryRef } from "../shared/groups";
 import type { SavePolicy } from "../shared/settings";
-import { sortDecisions, sortMemories, type MemoryDoc } from "./format";
+import { appliesMark, sortDecisions, sortMemories, type MemoryDoc } from "./format";
+import type { LoadedGroup } from "./group-load";
+import { GROUP_LOAD_FAILED, GROUP_RULES } from "./group-text";
 import { DETAILS_MARKER, statusAge, usage } from "./prompt";
 
 const TYPE_LABELS = { status: "Status", context: "Context", gotcha: "Gotchas" } as const;
 
-export function memoryLine(memory: MemoryEntry, now: Date): string {
+/** `ref` is the id to show: group entries have the group in front. */
+export function memoryLine(memory: MemoryEntry, now: Date, ref = memory.id): string {
   const state = statusAge(memory, now);
   const mark = state === "unconfirmed" ? ", not confirmed" : state === "stale" ? ", stale" : "";
   const date = memory.updated ? ` (updated ${memory.updated}${mark})` : "";
   const details = memory.body.trim() ? DETAILS_MARKER : "";
-  return `- [${memory.id}] ${memory.title}${memory.description ? `: ${memory.description}` : ""}${details}${date}`;
+  return `- [${ref}] ${memory.title}${memory.description ? `: ${memory.description}` : ""}${appliesMark(memory)}${details}${date}`;
 }
 
-export function decisionLine(decision: DecisionEntry): string {
+export function decisionLine(decision: DecisionEntry, ref = decision.id): string {
   const details = decision.details?.trim() ? DETAILS_MARKER : "";
-  const parts = [`- [${decision.id}] ${decision.date ? `${decision.date}: ` : ""}${decision.title}${details}`];
+  const parts = [`- [${ref}] ${decision.date ? `${decision.date}: ` : ""}${decision.title}${appliesMark(decision)}${details}`];
   if (decision.why) parts.push(`  why: ${decision.why}`);
   if (decision.supersededBy) parts.push(`  superseded by: ${decision.supersededBy}`);
   return parts.join("\n");
@@ -36,16 +40,61 @@ export function isPlainRead(input: ReadFilter): boolean {
   return !queryWords(input).length && !input.type;
 }
 
-/** What the read tool returns without an id. `policy` only matters for a plain read. */
-export function readText(doc: MemoryDoc, input: ReadFilter, policy: SavePolicy, now: Date): string {
+/** The entries a read without an id lists, in order. */
+function listed(doc: MemoryDoc, input: ReadFilter) {
   const words = queryWords(input);
-  const matches = (text: string) => {
-    const haystack = text.toLowerCase();
+  const matches = (...texts: Array<string | null | undefined>) => {
+    const haystack = texts.map((text) => text ?? "").join(" ").toLowerCase();
     return words.every((word) => haystack.includes(word));
   };
-  const memories = sortMemories(doc.memories)
-    .filter((memory) => !input.type || memory.type === input.type)
-    .filter((memory) => matches(`${memory.id} ${memory.title} ${memory.description} ${memory.body}`));
+  return {
+    memories: sortMemories(doc.memories)
+      .filter((memory) => !input.type || memory.type === input.type)
+      .filter((memory) => matches(memory.id, memory.title, memory.description, memory.body, memory.applies)),
+    decisions: input.type
+      ? []
+      : sortDecisions(doc.decisions)
+          .filter((decision) => input.include_superseded || !decision.supersededBy)
+          .filter((decision) => matches(decision.id, decision.title, decision.why, decision.details, decision.applies)),
+  };
+}
+
+/** Groups have no status notes, so a read of only those doesn't need the group. */
+export function readsGroup(input: ReadFilter): boolean {
+  return input.type !== "status";
+}
+
+/** Ids (without the group) of the entries a search found in the group. Empty when it isn't a search. */
+export function foundInGroup(group: LoadedGroup | null, input: ReadFilter): string[] {
+  if (!group?.doc || !readsGroup(input) || !queryWords(input).length) return [];
+  const { memories, decisions } = listed(group.doc, input);
+  return [...memories, ...decisions].map((entry) => entry.id);
+}
+
+/** The group's part of a read, empty when it has nothing to list. */
+function groupLines(group: LoadedGroup, input: ReadFilter, now: Date): string[] {
+  if (!group.doc) return [`\n${GROUP_LOAD_FAILED}`];
+  const { memories, decisions } = listed(group.doc, input);
+  if (!memories.length && !decisions.length) return [];
+  const lines = [`\nGroup memory: ${group.name} (shared notes, read only)`];
+  for (const type of ["context", "gotcha"] as const) {
+    const ofType = memories.filter((memory) => memory.type === type);
+    if (!ofType.length) continue;
+    lines.push(`${TYPE_LABELS[type]}:`, ...ofType.map((memory) => memoryLine(memory, now, groupEntryRef(group.id, memory.id))));
+  }
+  if (decisions.length) {
+    lines.push("Decisions, newest first:", ...decisions.map((decision) => decisionLine(decision, groupEntryRef(group.id, decision.id))));
+  }
+  return lines;
+}
+
+/**
+ * What the read tool returns without an id. `policy` only matters for a plain read. `group` comes
+ * from group-load.ts.
+ */
+export function readText(doc: MemoryDoc, input: ReadFilter, policy: SavePolicy, now: Date, group: LoadedGroup | null = null): string {
+  const words = queryWords(input);
+  const { memories, decisions } = listed(doc, input);
   const sections: string[] = [`Project memory: ${doc.name}`];
   if (words.length) sections.push(`Matches for "${input.query!.trim()}":`);
   for (const type of ["status", "context", "gotcha"] as const) {
@@ -54,17 +103,18 @@ export function readText(doc: MemoryDoc, input: ReadFilter, policy: SavePolicy, 
     if (!ofType.length && words.length) continue;
     sections.push(`\n${TYPE_LABELS[type]}:`, ofType.map((memory) => memoryLine(memory, now)).join("\n") || "(none)");
   }
-  if (!input.type) {
-    const decisions = sortDecisions(doc.decisions)
-      .filter((decision) => input.include_superseded || !decision.supersededBy)
-      .filter((decision) => matches(`${decision.id} ${decision.title} ${decision.why ?? ""} ${decision.details ?? ""}`));
-    if (decisions.length || !words.length) {
-      sections.push("\nDecisions, newest first:", decisions.map(decisionLine).join("\n") || "(none)");
-    }
+  if (!input.type && (decisions.length || !words.length)) {
+    sections.push("\nDecisions, newest first:", decisions.map((decision) => decisionLine(decision)).join("\n") || "(none)");
   }
-  if (words.length && sections.length === 2) sections.push("(nothing found)");
+  const shared = group && readsGroup(input) ? groupLines(group, input, now) : [];
+  // Skip it when the group has a match, or an agent may stop reading here.
+  if (words.length && sections.length === 2 && (!shared.length || !group?.doc)) sections.push("(nothing found)");
+  sections.push(...shared);
   sections.push("\nPass `id` to read a memory's body or a decision's details.");
-  // Agents without the block (ACP providers) get the save policy here.
-  if (isPlainRead(input)) sections.push("", usage(policy));
+  if (isPlainRead(input)) {
+    // Agents without the block (ACP providers) get the save policy here, and the rules for group entries.
+    sections.push("", usage(policy));
+    if (shared.length && group?.doc) sections.push("", GROUP_RULES);
+  }
   return sections.join("\n");
 }

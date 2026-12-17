@@ -32,8 +32,10 @@ import {
 import {
   MAX_ID_NUMBER,
   allocateDecisionId,
+  allocateGroupNoteId,
   allocateMemoryId,
   emptyDoc,
+  isGroupNoteId,
   isMemoryFileId,
   normalizeBlock,
   oneLine,
@@ -45,6 +47,7 @@ import {
   today,
   type MemoryDoc,
 } from "./format";
+import { APPLIES_MAX, entryVersion, groupId, type GroupDraft, type GroupEntry } from "../shared/groups";
 import { findSecret } from "./secrets";
 import { findSimilar, type Candidate } from "./similar";
 import { contentHash, measureBlock, measureGrowth } from "./prompt";
@@ -59,6 +62,21 @@ export interface ProjectRef {
   /** Paseo projectKey, or a fallback when the host doesn't report one. */
   key: string;
   name: string;
+  /** Paseo's id for it. Optional because only matching a project to its group needs it. */
+  projectId?: string;
+}
+
+/** A group's memory folder. Take both fields from groups.json (see server/groups.ts). */
+export interface GroupRef {
+  groupId: string;
+  name: string;
+}
+
+/** Whose memory to load or change. */
+export type MemoryRef = ProjectRef | GroupRef;
+
+function isGroup(ref: MemoryRef): ref is GroupRef {
+  return "groupId" in ref;
 }
 
 export interface Actor {
@@ -85,12 +103,19 @@ type StoredChange = z.infer<typeof storedChange>;
 const logSchema = z.object({
   version: z.literal(2),
   /** Decision counter, kept here too so a hand edit of decisions.md can't make ids repeat. */
-  next: z.object({ d: z.number() }).optional(),
+  next: z
+    .object({
+      d: z.number(),
+      /** Groups only: the note counter. */
+      m: z.number().int().positive().optional().catch(undefined),
+    })
+    .optional(),
   changes: z.array(z.unknown()),
 });
 
 interface ChangeLog {
   nextDecision: number;
+  nextMemory?: number;
   changes: StoredChange[];
 }
 
@@ -103,6 +128,13 @@ const MAX_MEMORY_FILES = 500;
 /** A refusal the agent (or the panel user) should read and act on, not a crash. */
 export class MemoryRefusal extends Error {}
 
+/** The group entry isn't the one the user saw. Nothing was written. `current` is null when it's gone. */
+export class EntryChanged extends Error {
+  constructor(readonly current: GroupEntry | null) {
+    super("The entry changed.");
+  }
+}
+
 /** Skipped file names already logged, so each one is reported once. */
 const warned = new Set<string>();
 function warnOnce(file: string, message: string): void {
@@ -113,6 +145,18 @@ function warnOnce(file: string, message: string): void {
 
 const changes = new EventEmitter();
 changes.setMaxListeners(0);
+
+/**
+ * Locks. There are two kinds: the groups lock, for groups.json, and one entry lock per project or
+ * group folder. Two rules, or writes hang forever:
+ *
+ * 1. Take the groups lock first, then an entry lock. Never the other way around.
+ * 2. Locks aren't reentrant. Inside withGroupsLock call the functions here that change entries
+ *    (they take the entry lock), but not the ones in groups.ts that change groups.json.
+ *
+ * Every change to a group's entries runs inside withGroup (groups.ts), which takes the groups lock
+ * and checks again that the group is still there. Otherwise it could bring back the folder of a deleted group.
+ */
 const locks = new Map<string, Promise<unknown>>();
 
 export function slugFor(key: string): string {
@@ -129,25 +173,51 @@ export function projectFolder(project: ProjectRef): string {
   return path.join(DATA_ROOT, slugFor(project.key));
 }
 
-function decisionsFile(project: ProjectRef): string {
-  return path.join(projectFolder(project), "decisions.md");
+/** Throws on an id that isn't a group id, so it can't point outside groups/. */
+export function groupFolder(id: string): string {
+  return path.join(DATA_ROOT, "groups", groupId.parse(id));
 }
 
-function memoriesDir(project: ProjectRef): string {
-  return path.join(projectFolder(project), "memories");
+/**
+ * The name and key for the decisions.md header. A group's name isn't in there: after a rename the
+ * old one would stay in the file, and it can be a client's name.
+ */
+function headerDoc(ref: MemoryRef): MemoryDoc {
+  return isGroup(ref) ? emptyDoc(ref.groupId, `group:${ref.groupId}`) : emptyDoc(ref.name, ref.key);
 }
 
-function memoryFile(project: ProjectRef, id: string): string {
+function folderOf(ref: MemoryRef): string {
+  return isGroup(ref) ? groupFolder(ref.groupId) : projectFolder(ref);
+}
+
+function decisionsFile(project: MemoryRef): string {
+  return path.join(folderOf(project), "decisions.md");
+}
+
+function memoriesDir(project: MemoryRef): string {
+  return path.join(folderOf(project), "memories");
+}
+
+function memoryFile(project: MemoryRef, id: string): string {
   return path.join(memoriesDir(project), `${id}.md`);
 }
 
-function logFile(project: ProjectRef): string {
-  return path.join(projectFolder(project), "changes.json");
+function logFile(project: MemoryRef): string {
+  return path.join(folderOf(project), "changes.json");
 }
 
-/** Serializes writes per project inside this process. */
-function withLock<T>(project: ProjectRef, task: () => Promise<T>): Promise<T> {
-  const lockKey = slugFor(project.key);
+/** Serializes writes to groups.json inside this process. See the rules at `locks`. */
+export function withGroupsLock<T>(task: () => Promise<T>): Promise<T> {
+  return serialize("groups.json", task);
+}
+
+/** The entry lock: serializes writes to one project's or group's folder inside this process. */
+export function withLock<T>(ref: MemoryRef, task: () => Promise<T>): Promise<T> {
+  // A project slug always ends in a hash and has no slash, so these keys can't clash.
+  return serialize(isGroup(ref) ? `groups/${ref.groupId}` : slugFor(ref.key), task);
+}
+
+function serialize<T>(lockKey: string, task: () => Promise<T>): Promise<T> {
   const previous = locks.get(lockKey) ?? Promise.resolve();
   const next = previous.catch(() => undefined).then(task);
   locks.set(lockKey, next);
@@ -159,7 +229,7 @@ function withLock<T>(project: ProjectRef, task: () => Promise<T>): Promise<T> {
   return next;
 }
 
-async function writeAtomic(file: string, content: string): Promise<void> {
+export async function writeAtomic(file: string, content: string): Promise<void> {
   await mkdir(path.dirname(file), { recursive: true });
   const temp = `${file}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
   await writeFile(temp, content, "utf8");
@@ -192,7 +262,13 @@ async function sizeOf(file: string): Promise<number | null> {
   }
 }
 
-/** The raw files of a project, as last read. Kept to back up hand edits before a rewrite. */
+async function oneByOne<T>(ids: string[], task: (id: string) => Promise<T>): Promise<T[]> {
+  const results: T[] = [];
+  for (const id of ids) results.push(await task(id));
+  return results;
+}
+
+/** The raw files of a project or group, as last read. Kept to back up hand edits before a rewrite. */
 interface Sources {
   decisions: string | null;
   memories: Map<string, string>;
@@ -200,7 +276,8 @@ interface Sources {
   fileIds: Set<string>;
 }
 
-async function readSources(project: ProjectRef): Promise<Sources> {
+async function readSources(project: MemoryRef): Promise<Sources> {
+  const group = isGroup(project);
   const decisionsPath = decisionsFile(project);
   const decisionsSize = await sizeOf(decisionsPath);
   if (decisionsSize !== null && decisionsSize > MAX_FILE_BYTES) {
@@ -221,13 +298,19 @@ async function readSources(project: ProjectRef): Promise<Sources> {
     if (!name.endsWith(".md")) continue;
     const id = name.slice(0, -".md".length);
     fileIds.add(id);
-    if (isMemoryFileId(id)) wanted.push(id);
-    else warnOnce(memoryFile(project, id), `skipped ${name}: memory file names must be kebab-case ids`);
+    if (group ? isGroupNoteId(id) : isMemoryFileId(id)) wanted.push(id);
+    else {
+      const rule = group ? "group notes must be named m<number>.md" : "memory file names must be kebab-case ids";
+      warnOnce(memoryFile(project, id), `skipped ${name}: ${rule}`);
+    }
   }
   if (wanted.length > MAX_MEMORY_FILES) {
     throw new MemoryRefusal(`The memory folder holds ${wanted.length} files, over ${MAX_MEMORY_FILES}. Clean it up by hand: ${memoriesDir(project)}`);
   }
-  const sizes = await Promise.all(wanted.map((id) => sizeOf(memoryFile(project, id))));
+  // One file at a time for a group: when its disk hangs, the other threads are still free for projects.
+  const forEachId = <T>(ids: string[], task: (id: string) => Promise<T>) =>
+    group ? oneByOne(ids, task) : Promise.all(ids.map(task));
+  const sizes = await forEachId(wanted, (id) => sizeOf(memoryFile(project, id)));
   let total = decisionsSize ?? 0;
   const load: string[] = [];
   wanted.forEach((id, index) => {
@@ -242,12 +325,12 @@ async function readSources(project: ProjectRef): Promise<Sources> {
   });
   if (total > MAX_READ_BYTES) {
     throw new MemoryRefusal(
-      `The project memory folder is ${Math.round(total / 1024)} KB, far over the ${PROJECT_MAX_BYTES / 1024} KB limit. ` +
-        `Trim it by hand: ${projectFolder(project)}`,
+      `The ${group ? "group" : "project"} memory folder is ${Math.round(total / 1024)} KB, far over the ${PROJECT_MAX_BYTES / 1024} KB limit. ` +
+        `Trim it by hand: ${folderOf(project)}`,
     );
   }
   const memories = new Map<string, string>();
-  const texts = await Promise.all(load.map((id) => readOptional(memoryFile(project, id))));
+  const texts = await forEachId(load, (id) => readOptional(memoryFile(project, id)));
   load.forEach((id, index) => {
     const text = texts[index];
     if (text !== null) memories.set(id, text);
@@ -255,23 +338,29 @@ async function readSources(project: ProjectRef): Promise<Sources> {
   return { decisions: await readOptional(decisionsPath), memories, fileIds };
 }
 
-function docFrom(project: ProjectRef, sources: Sources): MemoryDoc {
-  const doc = emptyDoc(project.name, project.key);
+function docFrom(project: MemoryRef, sources: Sources): MemoryDoc {
+  const group = isGroup(project);
+  const doc = headerDoc(project);
   if (sources.decisions !== null) {
-    const parsed = parseDecisions(sources.decisions);
+    const parsed = parseDecisions(sources.decisions, group);
     doc.decisions = parsed.decisions;
     doc.nextDecision = parsed.nextDecision;
   }
-  for (const [id, text] of sources.memories) doc.memories.push(parseMemory(id, text));
+  for (const [id, text] of sources.memories) doc.memories.push(parseMemory(id, text, group));
+  if (group) {
+    // Every note file counts, also one that was too big to load.
+    const numbers = [...sources.fileIds].filter(isGroupNoteId).map((id) => Number(id.slice(1)));
+    doc.nextMemory = Math.max(0, ...numbers) + 1;
+  }
   doc.memories = sortMemories(doc.memories);
   return doc;
 }
 
-export async function loadDoc(project: ProjectRef): Promise<MemoryDoc> {
+export async function loadDoc(project: MemoryRef): Promise<MemoryDoc> {
   return docFrom(project, await readSources(project));
 }
 
-async function readLog(project: ProjectRef): Promise<ChangeLog> {
+async function readLog(project: MemoryRef): Promise<ChangeLog> {
   const file = logFile(project);
   const source = await readOptional(file);
   const empty: ChangeLog = { nextDecision: 1, changes: [] };
@@ -290,11 +379,12 @@ async function readLog(project: ProjectRef): Promise<ChangeLog> {
     const change = storedChange.safeParse(raw);
     if (change.success) entries.push(change.data);
   }
-  return { nextDecision: parsed.next?.d ?? 1, changes: entries };
+  return { nextDecision: parsed.next?.d ?? 1, nextMemory: parsed.next?.m, changes: entries };
 }
 
-async function writeLog(project: ProjectRef, log: ChangeLog): Promise<boolean> {
-  const body = { version: 2, next: { d: log.nextDecision }, changes: log.changes.slice(-MAX_LOG_ENTRIES) };
+async function writeLog(project: MemoryRef, log: ChangeLog): Promise<boolean> {
+  // JSON leaves `m` out for projects, where it's undefined.
+  const body = { version: 2, next: { d: log.nextDecision, m: log.nextMemory }, changes: log.changes.slice(-MAX_LOG_ENTRIES) };
   try {
     await writeAtomic(logFile(project), `${JSON.stringify(body, null, 2)}\n`);
     return true;
@@ -304,7 +394,7 @@ async function writeLog(project: ProjectRef, log: ChangeLog): Promise<boolean> {
   }
 }
 
-export async function readRecent(project: ProjectRef): Promise<MemoryChange[]> {
+export async function readRecent(project: MemoryRef): Promise<MemoryChange[]> {
   const log = (await readLog(project)).changes;
   return log
     .slice()
@@ -313,14 +403,25 @@ export async function readRecent(project: ProjectRef): Promise<MemoryChange[]> {
 }
 
 const ANY_CHANGE = "*";
+const GROUP_ENTRIES_CHANGE = "group-entries";
 
-/** Fires with the project's slug after any plugin write to any project. */
+/** Fires with the project's slug after any plugin write to any project. Group writes don't fire it. */
 export function onAnyChange(listener: (slug: string) => void): () => void {
   changes.on(ANY_CHANGE, listener);
   return () => changes.off(ANY_CHANGE, listener);
 }
 
-function emitChange(project: ProjectRef): void {
+/** Fires with the group id after any plugin write to a group's entries. */
+export function onGroupEntriesChange(listener: (groupId: string) => void): () => void {
+  changes.on(GROUP_ENTRIES_CHANGE, listener);
+  return () => changes.off(GROUP_ENTRIES_CHANGE, listener);
+}
+
+function emitChange(project: MemoryRef): void {
+  if (isGroup(project)) {
+    changes.emit(GROUP_ENTRIES_CHANGE, project.groupId);
+    return;
+  }
   const slug = slugFor(project.key);
   changes.emit(slug);
   changes.emit(ANY_CHANGE, slug);
@@ -376,7 +477,7 @@ function refuseSecret(text: string, label: string): void {
   );
 }
 
-function cleanLine(value: string, max: number, label: string): string {
+export function cleanLine(value: string, max: number, label: string): string {
   const text = oneLine(value);
   if (!text) throw new MemoryRefusal(`${label} is empty.`);
   if (text.length > max) {
@@ -386,7 +487,7 @@ function cleanLine(value: string, max: number, label: string): string {
   return text;
 }
 
-function cleanOptionalLine(value: string | null | undefined, max: number, label: string): string | null {
+export function cleanOptionalLine(value: string | null | undefined, max: number, label: string): string | null {
   if (value === undefined || value === null) return null;
   const text = oneLine(value);
   if (!text) return null;
@@ -434,10 +535,11 @@ function kb(bytes: number): string {
 
 /**
  * Refuses a change that grows memory past a limit. A change that shrinks it always passes.
- * `block: false` skips the block budget, for changes that only move a date.
+ * `block: false` skips the block budget, for changes that only move a date. Groups never have one:
+ * the group gives way when a prompt is built.
  */
-function checkLimits(before: MemoryDoc, after: MemoryDoc, now: Date, block = true): void {
-  const blockAfter = block ? measureBlock(after, now) : 0;
+function checkLimits(before: MemoryDoc, after: MemoryDoc, now: Date, { block = true, group = false } = {}): void {
+  const blockAfter = block && !group ? measureBlock(after, now) : 0;
   // Growth is also checked without the decision title lines and the details markers.
   if (
     blockAfter > INJECT_BUDGET_BYTES &&
@@ -452,6 +554,7 @@ function checkLimits(before: MemoryDoc, after: MemoryDoc, now: Date, block = tru
   }
   const folderAfter = contentBytes(after);
   if (folderAfter > PROJECT_MAX_BYTES && folderAfter > contentBytes(before)) {
+    if (group) throw new MemoryRefusal("The group is full: merge, shorten or remove something.");
     throw new MemoryRefusal(
       `Memory is full: merge, shorten or remove something. The project memory files would take ${kb(folderAfter)} KB, ` +
         `over the ${PROJECT_MAX_BYTES / 1024} KB limit. Shorten long bodies or details, or remove memories and ` +
@@ -474,7 +577,8 @@ async function backupIfLossy(file: string, source: string | null, reparsed: stri
 }
 
 /** Writes only the files the affected entries live in. */
-async function writeAffected(project: ProjectRef, doc: MemoryDoc, sources: Sources, affected: Affected): Promise<void> {
+async function writeAffected(project: MemoryRef, doc: MemoryDoc, sources: Sources, affected: Affected): Promise<void> {
+  const group = isGroup(project);
   for (const id of affected.memories) {
     const file = memoryFile(project, id);
     const memory = findMemory(doc, id);
@@ -483,15 +587,15 @@ async function writeAffected(project: ProjectRef, doc: MemoryDoc, sources: Sourc
       continue;
     }
     const source = sources.memories.get(id) ?? null;
-    await backupIfLossy(file, source, source === null ? null : renderMemory(parseMemory(id, source)));
+    await backupIfLossy(file, source, source === null ? null : renderMemory(parseMemory(id, source, group)));
     await writeAtomic(file, renderMemory(memory));
   }
   if (affected.decisions.length) {
     const file = decisionsFile(project);
     const source = sources.decisions;
     if (source !== null) {
-      const parsed = parseDecisions(source);
-      const reparsed = renderDecisions({ ...emptyDoc(project.name, project.key), ...parsed });
+      const parsed = parseDecisions(source, group);
+      const reparsed = renderDecisions({ ...headerDoc(project), ...parsed });
       await backupIfLossy(file, source, reparsed);
     }
     await writeAtomic(file, renderDecisions(doc));
@@ -534,6 +638,8 @@ export interface MutationResult {
 /** Where an agent change's chat row goes. */
 export interface RowTarget {
   workspaceId: string;
+  /** The project is in a group right now. */
+  inGroup?: boolean;
 }
 
 interface ApplyContext {
@@ -569,6 +675,7 @@ function makeRow(
     ? (change.after.decisions.find((entry) => entry.id === change.entryId) ??
       change.before.decisions.find((entry) => entry.id === change.entryId))
     : undefined;
+  const saved = change.action === "add" || change.action === "update";
   return {
     workspaceId: target.workspaceId,
     changeId: change.id,
@@ -580,26 +687,30 @@ function makeRow(
     summary: memory ? memory.description || null : (decision?.why ?? null),
     replaced,
     projectName: project.name,
+    ...(target.inGroup && saved && memory?.type !== "status" ? { canShare: true } : {}),
     undone: false,
   };
 }
 
 /**
- * Runs one change under the project lock: load, apply, check limits, diff, then write the
- * touched files and the log.
+ * Runs one change under the entry lock: load, apply, check limits, diff, then write the
+ * touched files and the log. Group changes are logged without an agent or a chat row, so a group's
+ * files never say who shared something.
  */
 async function mutate(
-  project: ProjectRef,
+  project: MemoryRef,
   actor: Actor,
   action: ChangeAction,
   apply: (doc: MemoryDoc, context: ApplyContext) => ApplySummary,
   rowTarget?: RowTarget,
 ): Promise<MutationResult> {
   return withLock(project, async () => {
+    const group = isGroup(project);
     const sources = await readSources(project);
     const doc = docFrom(project, sources);
     const log = await readLog(project);
     doc.nextDecision = Math.min(MAX_ID_NUMBER + 1, Math.max(doc.nextDecision, log.nextDecision));
+    if (doc.nextMemory !== undefined) doc.nextMemory = Math.max(doc.nextMemory, log.nextMemory ?? 1);
     const before = structuredClone(doc);
     const hashBefore = contentHash(before);
     const now = new Date();
@@ -618,7 +729,7 @@ async function mutate(
       return { change: null, memory, decision, doc, row: null, reactivated, hashBefore, hashAfter: hashBefore };
     }
     fillDates(doc, affected, date);
-    if (!summary.skipLimits) checkLimits(before, doc, now, !summary.skipBlockLimit);
+    if (!summary.skipLimits) checkLimits(before, doc, now, { block: !summary.skipBlockLimit, group });
 
     const subject =
       summary.kind === "memory"
@@ -631,18 +742,22 @@ async function mutate(
       kind: summary.kind,
       entryId: summary.entryId,
       title: subject?.title ?? summary.entryId,
-      agentId: actor.agentId,
-      agentTitle: actor.agentTitle,
+      agentId: group ? null : actor.agentId,
+      agentTitle: group ? null : actor.agentTitle,
       undone: false,
       before: takeSnapshot(before, affected),
       after: takeSnapshot(doc, affected),
       affected,
       row: null,
     };
-    if (rowTarget) change.row = makeRow(project, rowTarget, change, summary.replaced ?? []);
+    if (rowTarget && !isGroup(project)) change.row = makeRow(project, rowTarget, change, summary.replaced ?? []);
 
     await writeAffected(project, doc, sources, affected);
-    const undoSaved = await writeLog(project, { nextDecision: doc.nextDecision, changes: [...log.changes, change] });
+    const undoSaved = await writeLog(project, {
+      nextDecision: doc.nextDecision,
+      nextMemory: doc.nextMemory,
+      changes: [...log.changes, change],
+    });
     if (!undoSaved && change.row) change.row.undoSaved = false;
     emitChange(project);
     return {
@@ -907,42 +1022,38 @@ export function kindOfId(id: string): EntryKind {
   return DECISION_ID_PATTERN.test(id) ? "decision" : "memory";
 }
 
+function applyRemove(doc: MemoryDoc, kind: EntryKind, id: string): ApplySummary {
+  if (kind === "memory") {
+    if (!findMemory(doc, id)) throw new MemoryRefusal(`Memory "${id}" does not exist.`);
+    doc.memories = doc.memories.filter((entry) => entry.id !== id);
+    return { kind, entryId: id, skipLimits: true };
+  }
+  if (!findDecision(doc, id)) throw new MemoryRefusal(`Decision ${id} does not exist.`);
+  doc.decisions = doc.decisions.filter((entry) => entry.id !== id);
+  const reactivated: string[] = [];
+  for (const decision of doc.decisions) {
+    // Decisions this one replaced become active again.
+    if (decision.supersededBy === id) {
+      decision.supersededBy = null;
+      reactivated.push(decision.id);
+    }
+    decision.supersedes = decision.supersedes.filter((other) => other !== id);
+  }
+  return { kind, entryId: id, reactivated, skipLimits: true };
+}
+
 export function removeEntry(
-  project: ProjectRef,
+  project: MemoryRef,
   actor: Actor,
   kind: EntryKind,
   id: string,
   rowTarget?: RowTarget,
 ): Promise<MutationResult> {
-  return mutate(
-    project,
-    actor,
-    "delete",
-    (doc) => {
-      if (kind === "memory") {
-        if (!findMemory(doc, id)) throw new MemoryRefusal(`Memory "${id}" does not exist.`);
-        doc.memories = doc.memories.filter((entry) => entry.id !== id);
-        return { kind, entryId: id, skipLimits: true };
-      }
-      if (!findDecision(doc, id)) throw new MemoryRefusal(`Decision ${id} does not exist.`);
-      doc.decisions = doc.decisions.filter((entry) => entry.id !== id);
-      const reactivated: string[] = [];
-      for (const decision of doc.decisions) {
-        // Decisions this one replaced become active again.
-        if (decision.supersededBy === id) {
-          decision.supersededBy = null;
-          reactivated.push(decision.id);
-        }
-        decision.supersedes = decision.supersedes.filter((other) => other !== id);
-      }
-      return { kind, entryId: id, reactivated, skipLimits: true };
-    },
-    rowTarget,
-  );
+  return mutate(project, actor, "delete", (doc) => applyRemove(doc, kind, id), rowTarget);
 }
 
 /** Resets a memory's age without changing its content. Works for every memory type. */
-export function markStillTrue(project: ProjectRef, actor: Actor, id: string): Promise<MutationResult> {
+export function markStillTrue(project: MemoryRef, actor: Actor, id: string): Promise<MutationResult> {
   return mutate(project, actor, "still-true", (doc, { date }) => {
     const target = findMemory(doc, id);
     if (!target) throw new MemoryRefusal(`Memory "${id}" does not exist.`);
@@ -975,7 +1086,7 @@ function describeAction(action: ChangeAction): string {
   }
 }
 
-export async function undoChange(project: ProjectRef, actor: Actor, changeId: string): Promise<UndoResult> {
+export async function undoChange(project: MemoryRef, actor: Actor, changeId: string): Promise<UndoResult> {
   if (!CHANGE_ID_PATTERN.test(changeId)) return { undone: false, message: "Invalid change id.", row: null, agentId: null };
   let outcome: UndoResult = { undone: false, message: "", row: null, agentId: null };
   try {
@@ -1108,6 +1219,158 @@ export function refreshRowsForEntry(
     }
     if (refreshed.length) await writeLog(project, log);
     return refreshed;
+  });
+}
+
+// Group entries. `removeEntry`, `markStillTrue`, `undoChange`, `loadDoc` and `readRecent` take a
+// GroupRef too. Call everything that writes inside withGroup from groups.ts, which takes the groups
+// lock and checks that the group still exists (see the rules at `locks`).
+
+/** The draft as it would be saved. Refuses empty or long fields and text that looks like a secret. */
+function cleanGroupDraft(draft: GroupDraft): GroupDraft {
+  const applies = draft.applies === null ? null : cleanLine(draft.applies, APPLIES_MAX, "Where it applies");
+  if (draft.kind === "decision") return { kind: "decision", ...cleanDecisionFields(draft), applies };
+  if (draft.type !== "context" && draft.type !== "gotcha") {
+    throw new MemoryRefusal("A group note is either context or a gotcha. Status notes stay in their project.");
+  }
+  return { kind: "memory", ...cleanMemoryFields(draft), type: draft.type, applies };
+}
+
+/** Group changes are always the user's, and group files have no author. */
+export const NO_ACTOR: Actor = { agentId: null, agentTitle: null, by: "" };
+
+/** Puts a clean draft into the doc: over the entry with this id, or as a new one. */
+function applyDraft(doc: MemoryDoc, { applies, ...clean }: GroupDraft, date: string, id?: string): GroupEntry {
+  const extra = applies ? { applies } : {};
+  if (id === undefined) {
+    if (clean.kind === "memory") {
+      const { kind, type, title, description, body } = clean;
+      const entry = { id: allocateGroupNoteId(doc), type, title, description, body, updated: date, created: date, by: null, ...extra };
+      doc.memories.push(entry);
+      return { kind, entry };
+    }
+    const { kind, title, why, details } = clean;
+    const entry = { id: allocateDecisionId(doc), title, why, details, date, by: null, supersedes: [], supersededBy: null, ...extra };
+    doc.decisions.push(entry);
+    return { kind, entry };
+  }
+  const { kind, ...fields } = clean;
+  const item = groupEntryIn(doc, kind, id);
+  if (!item) throw new MemoryRefusal(`${kind === "memory" ? "Memory" : "Decision"} "${id}" does not exist.`);
+  Object.assign(item.entry, fields, kind === "memory" ? { updated: date } : {});
+  if (applies) item.entry.applies = applies;
+  else delete item.entry.applies;
+  return item;
+}
+
+export function groupEntryIn(doc: MemoryDoc, kind: EntryKind, id: string): GroupEntry | null {
+  if (kind === "memory") {
+    const entry = findMemory(doc, id);
+    return entry ? { kind, entry } : null;
+  }
+  const entry = findDecision(doc, id);
+  return entry ? { kind, entry } : null;
+}
+
+/** Throws EntryChanged unless the entry still has the text the user saw. Call it under the entry lock before a write. */
+function checkVersion(doc: MemoryDoc, id: string, version: string | undefined): void {
+  const item = groupEntryIn(doc, kindOfId(id), id);
+  if (!item || entryVersion(item) !== version) throw new EntryChanged(item && structuredClone(item));
+}
+
+/**
+ * What addGroupEntry or updateGroupEntry would save, with the same refusals, without writing.
+ * A new entry's id isn't final. `current` is the group as it is now.
+ */
+export async function tryGroupDraft(
+  group: GroupRef,
+  draft: GroupDraft,
+  id?: string,
+  version?: string,
+): Promise<{ draft: GroupDraft; item: GroupEntry; current: MemoryDoc }> {
+  const clean = cleanGroupDraft(draft);
+  const current = await loadDoc(group);
+  if (id !== undefined) checkVersion(current, id, version);
+  const doc = structuredClone(current);
+  const now = new Date();
+  const item = applyDraft(doc, clean, today(now), id);
+  fillDates(doc, diff(current, doc), today(now));
+  checkLimits(current, doc, now, { group: true });
+  return { draft: clean, item, current };
+}
+
+export async function addGroupEntry(group: GroupRef, draft: GroupDraft): Promise<MutationResult> {
+  const clean = cleanGroupDraft(draft);
+  return mutate(group, NO_ACTOR, "add", (doc, { date }) => {
+    const { kind, entry } = applyDraft(doc, clean, date);
+    return { kind, entryId: entry.id };
+  });
+}
+
+/** Replaces every field. A note gets today's date, a decision keeps its own, as in a project. */
+export async function updateGroupEntry(
+  group: GroupRef,
+  id: string,
+  draft: GroupDraft,
+  version: string | undefined,
+): Promise<MutationResult> {
+  const clean = cleanGroupDraft(draft);
+  return mutate(group, NO_ACTOR, "update", (doc, { date }) => {
+    checkVersion(doc, id, version);
+    applyDraft(doc, clean, date, id);
+    return { kind: clean.kind, entryId: id };
+  });
+}
+
+export async function removeGroupEntry(group: GroupRef, id: string, version: string | undefined): Promise<MutationResult> {
+  return mutate(group, NO_ACTOR, "delete", (doc) => {
+    checkVersion(doc, id, version);
+    return applyRemove(doc, kindOfId(id), id);
+  });
+}
+
+/**
+ * Removes the earlier texts of a group entry after an edit or delete: its changes in the log, the
+ * .bak copy of its file, changes.json.bad and leftover temp files. That change can't be undone
+ * then. Returns the files that may still have old text because cleaning them failed.
+ */
+export async function eraseGroupHistory(group: GroupRef, kind: EntryKind, id: string): Promise<string[]> {
+  // The entry may be gone already, so only the shape keeps the id from pointing at other files.
+  if (!(kind === "memory" ? isGroupNoteId(id) : DECISION_ID_PATTERN.test(id))) {
+    throw new MemoryRefusal(`"${id}" is not a ${kind} id.`);
+  }
+  return withLock(group, async () => {
+    const folder = groupFolder(group.groupId);
+    const failed: string[] = [];
+    const attempt = async (file: string, task: () => Promise<unknown>) => {
+      try {
+        await task();
+      } catch (error) {
+        console.error(`[project-memory] could not clean ${file}`, error);
+        failed.push(file);
+      }
+    };
+    await attempt(logFile(group), async () => {
+      const log = await readLog(group);
+      const changes = log.changes.filter((change) => change.kind !== kind || change.entryId !== id);
+      // Written even when nothing matches: readLog leaves out changes it can't parse, and they can have old text too.
+      if ((await sizeOf(logFile(group))) === null) return;
+      if (!(await writeLog(group, { ...log, changes }))) throw new Error("The change log couldn't be written");
+    });
+    const source = kind === "memory" ? memoryFile(group, id) : decisionsFile(group);
+    const leftovers = [`${source}.bak`, `${logFile(group)}.bad`];
+    for (const dir of [folder, memoriesDir(group)]) {
+      await attempt(dir, async () => {
+        const names = await readdir(dir).catch((error: NodeJS.ErrnoException) => {
+          if (error.code === "ENOENT") return [];
+          throw error;
+        });
+        leftovers.push(...names.filter((name) => name.endsWith(".tmp")).map((name) => path.join(dir, name)));
+      });
+    }
+    for (const file of leftovers) await attempt(file, () => removeFile(file));
+    emitChange(group);
+    return failed;
   });
 }
 

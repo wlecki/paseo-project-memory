@@ -1,5 +1,19 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import {
+  checkGroupEntryRpc,
+  createGroupRpc,
+  deleteGroupEntryRpc,
+  deleteGroupRpc,
+  editGroupRpc,
+  getWorkspaceGroupRpc,
+  groupStillTrueRpc,
+  listGroupsRpc,
+  reconnectMemberRpc,
+  saveGroupEntryRpc,
+  undoGroupChangeRpc,
+  watchGroupsSubscription,
+} from "./shared/groups";
+import {
   deleteEntryRpc,
   getMemoryRpc,
   openFolderRpc,
@@ -11,6 +25,20 @@ import {
   watchMemorySubscription,
 } from "./shared/memory";
 import { memorySettings } from "./shared/settings";
+import {
+  handleCheckGroupEntry,
+  handleCreateGroup,
+  handleDeleteGroup,
+  handleDeleteGroupEntry,
+  handleEditGroup,
+  handleGroupStillTrue,
+  handleListGroups,
+  handleReconnectMember,
+  handleSaveGroupEntry,
+  handleUndoGroupChange,
+  handleWatchGroups,
+  makeGetWorkspaceGroupHandler,
+} from "./server/group-handlers";
 import {
   handleDelete,
   handleGet,
@@ -36,6 +64,18 @@ export default function contribute(server: PluginServerContext) {
   server.handle(undoChangeRpc, handleUndo);
   server.handle(openFolderRpc, handleOpenFolder);
   server.handle(watchMemorySubscription, handleWatch);
+  server.handle(getWorkspaceGroupRpc, makeGetWorkspaceGroupHandler(settings));
+  server.handle(checkGroupEntryRpc, handleCheckGroupEntry);
+  server.handle(saveGroupEntryRpc, handleSaveGroupEntry);
+  server.handle(deleteGroupEntryRpc, handleDeleteGroupEntry);
+  server.handle(groupStillTrueRpc, handleGroupStillTrue);
+  server.handle(undoGroupChangeRpc, handleUndoGroupChange);
+  server.handle(listGroupsRpc, handleListGroups);
+  server.handle(createGroupRpc, handleCreateGroup);
+  server.handle(editGroupRpc, handleEditGroup);
+  server.handle(reconnectMemberRpc, handleReconnectMember);
+  server.handle(deleteGroupRpc, handleDeleteGroup);
+  server.handle(watchGroupsSubscription, handleWatchGroups);
   const removeHook = registerSessionHook(server, settings);
   const removeRefresh = registerIdleRefresh(server, settings);
   return () => {

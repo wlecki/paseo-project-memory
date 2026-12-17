@@ -1,14 +1,20 @@
-import type { PluginLaunchWrap, PluginServerContext } from "@getpaseo/plugin/server";
-import { WORKSPACE_ID_PATTERN } from "../shared/memory";
+import type { PaseoApi } from "@getpaseo/client";
+import type { PluginLaunchWrap, PluginServerContext, PluginSessionOpenRequest } from "@getpaseo/plugin/server";
+import { INJECT_BUDGET_BYTES, WORKSPACE_ID_PATTERN } from "../shared/memory";
 import type { SavePolicy } from "../shared/settings";
-import { resolveProject } from "./project";
+import { listProjects, resolveProject } from "./project";
 import type { MemoryDoc } from "./format";
+import { buildGroupSection } from "./group-block";
+import { GROUP_LOAD_MS, groupHashOf, loadGroup, readGroupsInTime, type GroupLoad } from "./group-load";
+import { GROUP_LOAD_FAILED } from "./group-text";
+import { updateMembers } from "./groups";
 import { buildBlock, type Block } from "./prompt";
 import { MemoryRefusal, loadDoc, type ProjectRef } from "./store";
 import { makeReadTool, removeMemoryTool, saveToolFor } from "./tools";
-import { contentHash, forgetAgent, recordInjection } from "./refresh";
+import { contentHash, forgetAgent, getsPrompt, recordInjection } from "./refresh";
 import { cwdAllowed, hookEnabledFor } from "./rollout";
 import { readHookSettings, type MemorySettingsHandle } from "./settings";
+import { countNewChat, countUntil } from "./usage";
 
 /** The open waits on this hook (30 s limit), so lookups get a tighter budget. */
 const LOOKUP_TIMEOUT_MS = 4_000;
@@ -32,9 +38,19 @@ const CODEX_MEMORY_WRAP: PluginLaunchWrap = [
 
 /** Whole-hook budget; past it the agent opens without memory. */
 const HOOK_TIMEOUT_MS = 10_000;
+/** Loading the group stops this long before that, so it can't use up the project's time. */
+const GROUP_MARGIN_MS = 1_000;
+/** Stored group members are compared with Paseo's projects at most this often. */
+const MEMBER_UPDATE_GAP_MS = 5 * 60_000;
 
-function timeout(ms: number): Promise<undefined> {
-  return new Promise((resolve) => setTimeout(() => resolve(undefined), ms).unref?.());
+/** The result, or undefined when it takes longer. */
+function inTime<T>(task: Promise<T>, ms: number): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), ms);
+    timer.unref?.();
+  });
+  return Promise.race([task, timeout]).finally(() => clearTimeout(timer));
 }
 
 /** The project's memory, or the refusal when the folder is too big to load. */
@@ -45,11 +61,89 @@ export async function loadForSession(project: ProjectRef): Promise<MemoryDoc | M
   });
 }
 
-/** What a new session gets in its system prompt. The panel's preview shows the same. */
-export function sessionBlock(loaded: MemoryDoc | MemoryRefusal, policy: SavePolicy, now: Date): Block {
+/** The project's part of the system prompt. The same with and without a group. */
+function sessionBlock(loaded: MemoryDoc | MemoryRefusal, policy: SavePolicy, now: Date): Block {
   if (!(loaded instanceof MemoryRefusal)) return buildBlock(loaded, policy, now);
   const text = `Project memory couldn't load: ${loaded.message}`;
+  return fixedBlock(text);
+}
+
+function fixedBlock(text: string): Block {
   return { text, entries: [], fixedBytes: Buffer.byteLength(text, "utf8"), leftOut: [] };
+}
+
+/** The group's part, or null when there is nothing to add. `room` is what's left of the budget. */
+function groupBlock(load: GroupLoad, room: number, now: Date): Block | null {
+  if (load.status === "ready") {
+    try {
+      return buildGroupSection(load.group, load.doc, room, now);
+    } catch (error) {
+      console.error("[project-memory] could not build the group section", error);
+    }
+  } else if (load.status !== "failed") return null;
+  return Buffer.byteLength(GROUP_LOAD_FAILED, "utf8") <= room ? fixedBlock(GROUP_LOAD_FAILED) : null;
+}
+
+export interface SessionPrompt extends Omit<Block, "text"> {
+  /** One text for the project, and one for its group when there is something to add. */
+  parts: string[];
+}
+
+/** What a new session gets in its system prompt. The panel's preview shows the same. */
+export function sessionPrompt(
+  loaded: MemoryDoc | MemoryRefusal,
+  group: GroupLoad,
+  policy: SavePolicy,
+  now: Date,
+): SessionPrompt {
+  const { text, ...project } = sessionBlock(loaded, policy, now);
+  // Paseo joins the parts with a blank line.
+  const room = INJECT_BUDGET_BYTES - Buffer.byteLength(text, "utf8") - 2;
+  const shared = groupBlock(group, room, now);
+  if (!shared) return { parts: [text], ...project };
+  return {
+    parts: shared.text ? [text, shared.text] : [text],
+    entries: [...project.entries, ...shared.entries],
+    fixedBytes: project.fixedBytes + shared.fixedBytes,
+    leftOut: [...project.leftOut, ...shared.leftOut],
+  };
+}
+
+/** One line per session open for everything that keeps a project from its group's notes. */
+function logGroupProblem(project: ProjectRef, load: GroupLoad): void {
+  const reason =
+    load.status === "unclear" ? "its key and id are in different groups" : "reason" in load ? load.reason : null;
+  if (reason) console.error(`[project-memory] no shared notes for ${project.name}: ${reason}`);
+}
+
+let lastMemberUpdate = -Infinity;
+
+/** Runs after the hook has answered. Without groups it only looks for groups.json. */
+function updateMembersLater(paseo: PaseoApi, stopped: AbortSignal): void {
+  setImmediate(async () => {
+    try {
+      if (stopped.aborted) return;
+      const state = await readGroupsInTime();
+      if (stopped.aborted) return;
+      if (state.status !== "ready" || !state.groups.length) return;
+      if (Date.now() - lastMemberUpdate < MEMBER_UPDATE_GAP_MS) return;
+      lastMemberUpdate = Date.now();
+      await updateMembers(await listProjects(paseo), state, stopped);
+    } catch (error) {
+      console.error("[project-memory] could not update group members", error);
+    }
+  });
+}
+
+/** Counts a chat that starts with the group's list. Hidden agents aren't chats. */
+function countIfNew(request: PluginSessionOpenRequest, load: GroupLoad, prompt: SessionPrompt): void {
+  if (load.status !== "ready" || request.reason !== "create" || request.background || !getsPrompt(request.provider)) return;
+  if (!prompt.entries.some((entry) => entry.reason === "shared")) return;
+  try {
+    countNewChat(load.group.id);
+  } catch (error) {
+    console.error("[project-memory] could not count a new chat", error);
+  }
 }
 
 /**
@@ -59,13 +153,17 @@ export function sessionBlock(loaded: MemoryDoc | MemoryRefusal, policy: SavePoli
  */
 export function registerSessionHook(server: PluginServerContext, settings: MemorySettingsHandle): () => void {
   const readTool = makeReadTool(settings);
-  return server.addHook("agent.open.before", async ({ request }, { paseo }) => {
+  const unload = new AbortController();
+  const stopped = unload.signal;
+  countUntil(stopped);
+  const remove = server.addHook("agent.open.before", async ({ request }, { paseo }) => {
     try {
       // History opens never run a turn. Background (hidden) agents are handled below, by setting.
       if (request.purpose !== "interactive") return;
       const workspaceId = request.workspaceId;
       if (!workspaceId || !WORKSPACE_ID_PATTERN.test(workspaceId)) return;
       if (!cwdAllowed(request.cwd)) return;
+      const groupDeadline = Date.now() + HOOK_TIMEOUT_MS - GROUP_MARGIN_MS;
       const additions = (async () => {
         const project = await resolveProject(paseo, workspaceId, LOOKUP_TIMEOUT_MS);
         if (!hookEnabledFor(project.key)) return undefined;
@@ -78,20 +176,26 @@ export function registerSessionHook(server: PluginServerContext, settings: Memor
         if (request.background && !hookSettings.backgroundAgents) return undefined;
         // The save tool's description carries the policy, so it's picked per session open.
         const tools = [readTool, saveToolFor(savePolicy), removeMemoryTool];
-        const block = sessionBlock(doc, savePolicy, new Date()).text;
-        return { project, hash: doc instanceof MemoryRefusal ? null : contentHash(doc), hookSettings, tools, block };
+        // Only after the project's own files are read, so slow group files can't hold those up.
+        const group = await loadGroup(paseo, project, Math.min(GROUP_LOAD_MS, groupDeadline - Date.now()));
+        logGroupProblem(project, group);
+        const prompt = sessionPrompt(doc, group, savePolicy, new Date());
+        return { project, hash: doc instanceof MemoryRefusal ? null : contentHash(doc), group, hookSettings, tools, prompt };
       })();
-      const result = await Promise.race([additions, timeout(HOOK_TIMEOUT_MS)]);
+      const result = await inTime(additions, HOOK_TIMEOUT_MS);
       if (result === undefined) {
         forgetAgent(request.agentId);
         return;
       }
-      const injection = result.block;
       // Hidden agents aren't tracked for idle refresh, so a refresh never reopens an agent you can't see.
       if (result.hash === null || request.background) forgetAgent(request.agentId);
-      else {
-        recordInjection(paseo, request.agentId, workspaceId, result.project, request.provider, result.hash, request.reason);
+      else if (!stopped.aborted) {
+        const groupHash = groupHashOf(result.group);
+        recordInjection(paseo, request.agentId, workspaceId, result.project, request.provider, result.hash, request.reason, groupHash);
       }
+      if (!stopped.aborted) countIfNew(request, result.group, result.prompt);
+      // When the group's files or Paseo hang, asking again right away would only add to it.
+      if (!("hangs" in result.group)) updateMembersLater(paseo, stopped);
       const provider = request.provider.split("/")[0];
       const disableClaude = provider === "claude" && result.hookSettings.turnOffClaudeMemory;
       const disableCodex = provider === "codex" && result.hookSettings.turnOffCodexMemory;
@@ -100,7 +204,7 @@ export function registerSessionHook(server: PluginServerContext, settings: Memor
         env: disableClaude ? { ...request.env, [CLAUDE_MEMORY_ENV]: "1" } : request.env,
         ...(disableCodex ? { wrap: CODEX_MEMORY_WRAP } : {}),
         tools: [...request.tools, ...result.tools],
-        appendSystemPrompt: [...(request.appendSystemPrompt ?? []), injection],
+        appendSystemPrompt: [...(request.appendSystemPrompt ?? []), ...result.prompt.parts],
       };
     } catch (error) {
       forgetAgent(request.agentId);
@@ -108,4 +212,8 @@ export function registerSessionHook(server: PluginServerContext, settings: Memor
       return;
     }
   });
+  return () => {
+    unload.abort();
+    remove();
+  };
 }

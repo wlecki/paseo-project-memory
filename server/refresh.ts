@@ -4,9 +4,11 @@ import type { PluginServerContext, PluginSessionOpenRequest } from "@getpaseo/pl
 import type { OpenSession, SessionState } from "../shared/memory";
 import type { MemorySettingsHandle } from "./settings";
 import { ProjectGoneError, resolveProject } from "./project";
+import { groupHashOf, hasGroups, loadGroup, readGroupsInTime } from "./group-load";
+import { matchGroup, onGroupsChange } from "./groups";
 import { contentHash } from "./prompt";
 import { cwdAllowed } from "./rollout";
-import { DATA_ROOT, loadDoc, onAnyChange, slugFor, type ProjectRef } from "./store";
+import { DATA_ROOT, loadDoc, onAnyChange, onGroupEntriesChange, slugFor, type ProjectRef } from "./store";
 
 export { contentHash };
 
@@ -14,6 +16,13 @@ export { contentHash };
 const SETTLE_MS = 3_000;
 /** Editors save often, so hand edits wait for a longer quiet period. */
 const FILE_SETTLE_MS = 15_000;
+/** A group change can reopen agents in many projects, so it waits until the user is done sharing. */
+let groupSettleMs = 60_000;
+
+export function setGroupSettleForTests(ms: number): void {
+  groupSettleMs = ms;
+}
+
 /** At most one reload per agent in this window, so a failing open can't loop. */
 const MIN_RELOAD_GAP_MS = 60_000;
 
@@ -23,12 +32,23 @@ const MIN_RELOAD_GAP_MS = 60_000;
  */
 const REFRESHABLE_PROVIDERS = new Set(["claude", "codex", "pi"]);
 
+/** True when the provider is known to apply the appended block. */
+export function getsPrompt(provider: string): boolean {
+  return REFRESHABLE_PROVIDERS.has(provider.split("/")[0]);
+}
+
+/** What a session was opened with. Two hashes, so an agent's own save never touches the group's. */
+export interface SessionHashes {
+  project: string;
+  /** See groupHashOf. */
+  group: string;
+}
+
 interface Session {
   workspaceId: string;
   project: ProjectRef;
   provider: string;
-  /** Content hash of the memory this session was opened with. */
-  hash: string;
+  hashes: SessionHashes;
   /**
    * False when the running session may still have an earlier block. After a plugin restart, newer
    * Paseo versions run the open hook again for live sessions without reopening them. The request
@@ -42,6 +62,10 @@ interface Session {
 /** Open sessions that got the memory block, by agent id. Rebuilt on plugin start by the open hooks. */
 const sessions = new Map<string, Session>();
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
+/** Checks after a group change. Kept apart, so their long wait never delays a check for the project. */
+const groupTimers = new Map<string, ReturnType<typeof setTimeout>>();
+/** Groups whose members are being looked up after a change. More changes don't need another look. */
+const groupChecks = new Set<string>();
 const lastReload = new Map<string, number>();
 /** Reloads run one at a time, so a change doesn't restart every agent at once. */
 let queue: Promise<unknown> = Promise.resolve();
@@ -50,19 +74,25 @@ let autoRefreshEnabled: () => Promise<boolean> = async () => false;
 /** The SDK client hooks receive; the same one serves the whole plugin process. */
 let api: PaseoApi | null = null;
 
+function sameHashes(a: SessionHashes, b: SessionHashes): boolean {
+  return a.project === b.project && a.group === b.group;
+}
+
 export function recordInjection(
   paseo: PaseoApi,
   agentId: string,
   workspaceId: string,
   project: ProjectRef,
   provider: string,
-  hash: string,
+  projectHash: string,
   reason: PluginSessionOpenRequest["reason"] = "create",
+  groupHash = "none",
 ): void {
   api = paseo;
+  const hashes = { project: projectHash, group: groupHash };
   const previous = sessions.get(agentId);
-  const hashCertain = reason !== "refresh" || (previous?.hashCertain === true && previous.hash === hash);
-  sessions.set(agentId, { workspaceId, project, provider, hash, hashCertain, isChild: previous?.isChild ?? null });
+  const hashCertain = reason !== "refresh" || (previous?.hashCertain === true && sameHashes(previous.hashes, hashes));
+  sessions.set(agentId, { workspaceId, project, provider, hashes, hashCertain, isChild: previous?.isChild ?? null });
 }
 
 export function forgetAgent(agentId: string): void {
@@ -70,11 +100,13 @@ export function forgetAgent(agentId: string): void {
   lastReload.delete(agentId);
   clearTimeout(timers.get(agentId));
   timers.delete(agentId);
+  clearTimeout(groupTimers.get(agentId));
+  groupTimers.delete(agentId);
 }
 
-/** Content hash the agent was opened with, to compare before and after its own write. */
+/** Project content hash the agent was opened with, to compare before and after its own write. */
 export function sessionHash(agentId: string): string | null {
-  return sessions.get(agentId)?.hash ?? null;
+  return sessions.get(agentId)?.hashes.project ?? null;
 }
 
 /**
@@ -85,7 +117,7 @@ export function sessionHash(agentId: string): string | null {
  */
 export function markFresh(agentId: string, hashBefore: string, hashAfter: string): void {
   const session = sessions.get(agentId);
-  if (session && session.hash === hashBefore) session.hash = hashAfter;
+  if (session && session.hashes.project === hashBefore) session.hashes.project = hashAfter;
 }
 
 export async function currentHash(project: ProjectRef): Promise<string> {
@@ -114,19 +146,23 @@ async function liveAgents(paseo: PaseoApi): Promise<PaseoAgent[]> {
   return agents.filter((agent) => agent.status !== "closed" && !agent.archivedAt && !agent.background && !agent.internal);
 }
 
-function stateOf(agent: PaseoAgent, hash: string | null): SessionState {
+function stateOf(agent: PaseoAgent, hashes: SessionHashes | null): SessionState {
   if (!cwdAllowed(agent.cwd)) return "unknown";
-  if (!REFRESHABLE_PROVIDERS.has(agent.provider.split("/")[0])) return "tools-only";
+  if (!getsPrompt(agent.provider)) return "tools-only";
   const session = sessions.get(agent.id);
-  if (!session?.hashCertain || hash === null) return "unknown";
-  return session.hash === hash ? "current" : "outdated";
+  if (!session?.hashCertain || hashes === null) return "unknown";
+  return sameHashes(session.hashes, hashes) ? "current" : "outdated";
 }
 
 /**
- * The project's open sessions, in any of its workspaces. `hash` is the current content hash, or
- * null when the memory can't load. Throws when a workspace can't be looked up. Doesn't depend on the refresh setting: opens are always recorded.
+ * The project's open sessions, in any of its workspaces. `hashes` are the current ones, or
+ * null when the project's memory can't load. Throws when a workspace can't be looked up. Doesn't depend on the refresh setting: opens are always recorded.
  */
-export async function openSessions(paseo: PaseoApi, project: ProjectRef, hash: string | null): Promise<OpenSession[]> {
+export async function openSessions(
+  paseo: PaseoApi,
+  project: ProjectRef,
+  hashes: SessionHashes | null,
+): Promise<OpenSession[]> {
   const agents = await liveAgents(paseo);
   // The list's own project key isn't the one memory uses, so each workspace is looked up.
   const inProject = new Set<string>();
@@ -143,7 +179,7 @@ export async function openSessions(paseo: PaseoApi, project: ProjectRef, hash: s
   );
   return agents
     .filter((agent) => agent.workspaceId && inProject.has(agent.workspaceId))
-    .map((agent) => ({ agentId: agent.id, title: agent.title, provider: agent.provider, state: stateOf(agent, hash) }));
+    .map((agent) => ({ agentId: agent.id, title: agent.title, provider: agent.provider, state: stateOf(agent, hashes) }));
 }
 
 /** Daemon items that outlive sessions; a reopen doesn't touch them. */
@@ -153,7 +189,7 @@ const DAEMON_WORK = /^(heartbeat|daemon):/;
  * How much work a reopen would cancel. Null means unknown (the provider reports no inventory),
  * which is treated as unsafe.
  */
-async function countBackgroundWork(handle: ReturnType<PaseoApi["agents"]["ref"]>): Promise<number | null> {
+async function countBackgroundWork(handle: AgentHandle): Promise<number | null> {
   try {
     const items = await handle.backgroundWork.list();
     return items.filter((item) => !DAEMON_WORK.test(item.id)).length;
@@ -163,33 +199,60 @@ async function countBackgroundWork(handle: ReturnType<PaseoApi["agents"]["ref"]>
   }
 }
 
-/** Why this agent can't be reopened right now, or null when it's safe as far as we can tell. */
-async function busyReason(paseo: PaseoApi, agentId: string): Promise<string | null> {
-  const handle = paseo.agents.ref(agentId);
+type AgentHandle = ReturnType<PaseoApi["agents"]["ref"]>;
+
+/** Why the agent's own state doesn't allow a reopen right now, or null when it does. */
+async function turnReason(handle: AgentHandle): Promise<string | null> {
   const snapshot = (await handle.refresh())?.agent;
   if (!snapshot || snapshot.archivedAt) return "gone";
   if (snapshot.status !== "idle" || snapshot.activeTurn) return "busy";
   if (snapshot.pendingPermissions.length) return "waiting for permission";
-  const background = await countBackgroundWork(handle);
-  if (background === null) return "background work unknown";
-  if (background > 0) return "background work running";
   return null;
 }
 
+/** Why this agent can't be reopened right now, or null when it's safe as far as we can tell. */
+async function busyReason(handle: AgentHandle): Promise<string | null> {
+  const reason = await turnReason(handle);
+  if (reason) return reason;
+  const background = await countBackgroundWork(handle);
+  if (background === null) return "background work unknown";
+  if (background > 0) return "background work running";
+  // A turn can have started during that call, and a reload would interrupt it.
+  return turnReason(handle);
+}
+
+/**
+ * A group that can't load right now isn't a change: a reopen would only take the shared notes away.
+ * A session opened without them heals here once the group loads again.
+ */
+async function groupChanged(paseo: PaseoApi, session: Session): Promise<boolean> {
+  const load = await loadGroup(paseo, session.project);
+  return load.status !== "unreadable" && load.status !== "failed" && groupHashOf(load) !== session.hashes.group;
+}
+
 /** Reopens the agent's session if its block is out of date and it's safe to do so. */
-async function refreshIfStale(paseo: PaseoApi, agentId: string): Promise<void> {
+async function refreshIfStale(paseo: PaseoApi, agentId: string, stopped: AbortSignal): Promise<void> {
   const session = sessions.get(agentId);
-  if (!session || session.isChild !== false) return;
-  if (!REFRESHABLE_PROVIDERS.has(session.provider.split("/")[0])) return;
-  if ((await currentHash(session.project)) === session.hash) return;
+  if (stopped.aborted || !session || session.isChild !== false) return;
+  if (!getsPrompt(session.provider)) return;
   if (!(await autoRefreshEnabled())) return;
+  // Its key can be another one since it opened, and so can its group. Without groups that doesn't
+  // matter, so Paseo isn't asked then.
+  if (await hasGroups()) session.project = await resolveProject(paseo, session.workspaceId);
+  const projectChanged = (await currentHash(session.project)) !== session.hashes.project;
+  if (!projectChanged && !(await groupChanged(paseo, session))) return;
+  if (stopped.aborted) return;
   const sinceLast = Date.now() - (lastReload.get(agentId) ?? 0);
   if (sinceLast < MIN_RELOAD_GAP_MS) {
     // Too soon after the last reload: try again once the gap has passed.
-    schedule(paseo, agentId, MIN_RELOAD_GAP_MS - sinceLast + SETTLE_MS);
+    schedule(paseo, agentId, stopped, MIN_RELOAD_GAP_MS - sinceLast + SETTLE_MS);
     return;
   }
-  const reason = await busyReason(paseo, agentId);
+  const handle = paseo.agents.ref(agentId);
+  const reason = await busyReason(handle);
+  // It was closed or opened again meanwhile, or the plugin was unloaded. Don't wait for anything
+  // between this and the reload.
+  if (stopped.aborted || sessions.get(agentId) !== session) return;
   if (reason === "gone") {
     forgetAgent(agentId);
     return;
@@ -198,31 +261,55 @@ async function refreshIfStale(paseo: PaseoApi, agentId: string): Promise<void> {
   if (reason) return;
   lastReload.set(agentId, Date.now());
   // The open hook runs again and records the new block.
-  await paseo.agents.ref(agentId).reload();
+  await handle.reload();
   const reopened = sessions.get(agentId);
   if (reopened) reopened.hashCertain = true;
   console.log(`[project-memory] refreshed memory for agent ${agentId}`);
 }
 
-function schedule(paseo: PaseoApi, agentId: string, delayMs = SETTLE_MS): void {
-  clearTimeout(timers.get(agentId));
-  timers.set(
+function schedule(paseo: PaseoApi, agentId: string, stopped: AbortSignal, delayMs = SETTLE_MS, pending = timers): void {
+  if (stopped.aborted) return;
+  clearTimeout(pending.get(agentId));
+  pending.set(
     agentId,
     setTimeout(() => {
-      timers.delete(agentId);
+      pending.delete(agentId);
       queue = queue
-        .then(() => refreshIfStale(paseo, agentId))
+        .then(() => refreshIfStale(paseo, agentId, stopped))
         .catch((error: unknown) => console.error(`[project-memory] refresh of agent ${agentId} failed`, error));
     }, delayMs),
   );
 }
 
-function scheduleProject(slug: string, delayMs = SETTLE_MS): void {
+function scheduleProject(slug: string, stopped: AbortSignal, delayMs = SETTLE_MS): void {
   const paseo = api;
   if (!paseo) return;
   for (const [agentId, session] of sessions) {
-    if (slugFor(session.project.key) === slug) schedule(paseo, agentId, delayMs);
+    if (slugFor(session.project.key) === slug) schedule(paseo, agentId, stopped, delayMs);
   }
+}
+
+/** After a change to groups.json: any project may have joined or left a group. */
+function scheduleAllForGroups(stopped: AbortSignal): void {
+  const paseo = api;
+  if (!paseo) return;
+  for (const agentId of sessions.keys()) schedule(paseo, agentId, stopped, groupSettleMs, groupTimers);
+}
+
+/** After a change to a group's entries: checks the sessions of its projects. A failure is only logged. */
+function scheduleGroup(groupId: string, stopped: AbortSignal): void {
+  const paseo = api;
+  if (!paseo || !sessions.size || groupChecks.has(groupId)) return;
+  groupChecks.add(groupId);
+  void (async () => {
+    const state = await readGroupsInTime();
+    for (const [agentId, { project }] of sessions) {
+      const match = matchGroup(state, project);
+      if (match.status === "member" && match.group.id === groupId) schedule(paseo, agentId, stopped, groupSettleMs, groupTimers);
+    }
+  })()
+    .catch((error: unknown) => console.error(`[project-memory] refresh check for group ${groupId} failed`, error))
+    .finally(() => groupChecks.delete(groupId));
 }
 
 /**
@@ -236,6 +323,8 @@ export function registerIdleRefresh(server: PluginServerContext, settings: Memor
     const state = await settings.read();
     return state.status === "ready" ? state.values.autoRefresh : false;
   };
+  const unload = new AbortController();
+  const stopped = unload.signal;
   const removers: Array<() => void> = [
     server.addHook("agent.close.after", async ({ agent }) => forgetAgent(agent.id)),
     server.addHook("agent.archive.after", async ({ agent }) => forgetAgent(agent.id)),
@@ -243,29 +332,40 @@ export function registerIdleRefresh(server: PluginServerContext, settings: Memor
       const session = sessions.get(agent.id);
       if (!session) return;
       session.isChild = agent.parentAgentId !== null;
-      schedule(paseo, agent.id);
+      schedule(paseo, agent.id, stopped);
     }),
-    onAnyChange((slug) => scheduleProject(slug)),
+    onAnyChange((slug) => scheduleProject(slug, stopped)),
+    onGroupEntriesChange((groupId) => scheduleGroup(groupId, stopped)),
+    onGroupsChange(() => scheduleAllForGroups(stopped)),
   ];
 
-  const watcher = new AbortController();
   void (async () => {
     await mkdir(DATA_ROOT, { recursive: true });
-    // Each project is a folder: <slug>/decisions.md and <slug>/memories/<id>.md.
-    for await (const event of watch(DATA_ROOT, { recursive: true, signal: watcher.signal })) {
+    // Each project is a folder: <slug>/decisions.md and <slug>/memories/<id>.md. Groups have the
+    // same files in groups/<group id>/, and groups.json says who is in them.
+    for await (const event of watch(DATA_ROOT, { recursive: true, signal: stopped })) {
       const name = event.filename?.replace(/\\/g, "/");
+      if (name === "groups.json") scheduleAllForGroups(stopped);
       if (!name?.endsWith(".md")) continue;
-      const slug = name.split("/")[0];
-      if (slug && slug !== name) scheduleProject(slug, FILE_SETTLE_MS);
+      const [slug, groupId] = name.split("/");
+      if (slug === "groups") scheduleGroup(groupId, stopped);
+      else if (slug && slug !== name) scheduleProject(slug, stopped, FILE_SETTLE_MS);
     }
   })().catch((error: unknown) => {
     if ((error as { name?: string }).name !== "AbortError") console.error("[project-memory] file watch failed", error);
   });
 
   return () => {
-    watcher.abort();
+    unload.abort();
     removers.forEach((remove) => remove());
-    for (const timer of timers.values()) clearTimeout(timer);
-    timers.clear();
+    for (const pending of [timers, groupTimers]) {
+      for (const timer of pending.values()) clearTimeout(timer);
+      pending.clear();
+    }
+    // The next registration starts from its own opens.
+    sessions.clear();
+    lastReload.clear();
+    groupChecks.clear();
+    api = null;
   };
 }
