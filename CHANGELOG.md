@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.0
+## 2.0.0 (2026-12-20)
 
 - The plugin is now called **Agent Memory**. Your install, your data and the tool names stay the same. The panel is now called **Memory**, and the settings have two screens: **General** and **Groups**. The switch **Share project memory with background agents** is now **Give memory to background agents**.
 - Put projects in a group to share notes between them. Make a group in Settings → Agent Memory → Groups. Until you do, your notes and what agents get from them stay as they were.
