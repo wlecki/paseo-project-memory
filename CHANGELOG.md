@@ -11,6 +11,7 @@
 - If you turned on **Refresh idle agents when memory changes**, a change in a group can reopen idle agents in all its projects.
 - The same setting now checks an agent once more right before reopening it, so it doesn't interrupt a turn that just started.
 - Groups aren't a wall between projects: an agent that can read files on your computer can read every group. The check for secrets can't spot things like client names, so read the text before you share it.
+- New screenshots, and a shorter README.
 
 ## 1.5.0 (2026-12-16)
 

@@ -5,7 +5,13 @@
   "icon": "assets/icon.png",
   "media": [
     "assets/panel-side.png",
-    "assets/panel-tab.png"
+    "assets/what-agents-see.png",
+    "assets/groups.png",
+    "assets/group-notes.png",
+    "assets/share-with-group.png",
+    "assets/recent-changes.png",
+    "assets/panel-tab.png",
+    "assets/settings.png"
   ],
   "requirements": {
     "paseo": ">=0.17.5"

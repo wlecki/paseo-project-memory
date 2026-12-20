@@ -8,12 +8,13 @@ New agents don't know what you decided yesterday, or which problem the last agen
 
 **Groups**
 
-Put projects in a group to share notes between them, like how they relate or where things live. You edit a copy, then check the exact text and who will see it before you save. Only you can change shared notes.
+Put projects in a group to share notes between them, like how they relate or where things live. Use **Share with group** on a note: you edit a copy, then check the exact text and who will see it before you save. Agents can suggest a shared note, but only you can add or change one.
 
 **You stay in control**
 
 - Each agent save shows up in its chat with Undo and Edit.
 - The Memory panel lists all notes and recent changes. **What agents see** shows the exact text a new session gets.
+- Status notes that haven't changed in a while come up for review: keep them or delete them.
 - Subagents can only read memory.
 - Notes are Markdown files on the daemon's machine. The plugin itself never writes to your repo.
 
