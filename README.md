@@ -40,6 +40,7 @@ Needs Paseo 0.17.5 or newer. Codex agents need Codex 0.121 or newer.
 - An open session keeps its old prompt until it starts again, unless you turn on refresh in the settings.
 - Groups aren't a wall: an agent that can read files on your computer can read every group.
 - Saves that look like a password or token are refused, but the check knows common formats only.
+- Memory is kept per project. A workspace without a project has none, and the panel says so.
 
 More in [DESIGN.md](DESIGN.md): [limit it to some projects](DESIGN.md#rollout-file), [turn off Claude Code's or Codex's own memory](DESIGN.md#native-memory-switches), [tested versions](DESIGN.md#tested-with). Changes are in [CHANGELOG.md](CHANGELOG.md).
 
@@ -49,6 +50,7 @@ More in [DESIGN.md](DESIGN.md): [limit it to some projects](DESIGN.md#rollout-fi
 npm install
 npm run typecheck
 npm test            # needs bun, uses a temporary Paseo home
+npm run check:sdk   # both again in scratch copies: the pinned SDK and the latest stable one
 paseo plugin install /path/to/paseo-project-memory
 paseo plugin reload project-memory   # after each change
 ```

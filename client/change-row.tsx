@@ -21,6 +21,7 @@ import { EntryDialogs, useEntryDialogs } from "./entry-dialog";
 import { changeLabel, errorMessage, oneLine } from "./format";
 import { noGroupText, rowCanShare, rowEntry } from "./group-format";
 import { GroupBoundary } from "./panel-ui";
+import { ROW_UNAVAILABLE } from "./unavailable";
 
 type Theme = PluginTimelineItemProps["theme"];
 
@@ -167,6 +168,8 @@ export function ChangeRow({ theme, layout, item }: PluginTimelineItemProps<Timel
   const getGroup = useRpc(getWorkspaceGroupRpc);
   const dialogs = useEntryDialogs();
   const [draft, setDraft] = useState<Draft | null>(null);
+  // The project the entry was loaded from, so an edit or a delete can't land in another one.
+  const [seenKey, setSeenKey] = useState<string | undefined>(undefined);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Optimistic until the server re-appends the row with fresh data.
@@ -201,6 +204,11 @@ export function ChangeRow({ theme, layout, item }: PluginTimelineItemProps<Timel
     setNotice(null);
     try {
       const snapshot = await getMemory({ workspaceId: data.workspaceId });
+      if ("unavailable" in snapshot) {
+        setNotice(ROW_UNAVAILABLE);
+        return;
+      }
+      setSeenKey(snapshot.project.key);
       if (data.kind === "memory") {
         const entry = snapshot.memories.find((m) => m.id === data.entryId);
         if (!entry) {
@@ -230,7 +238,8 @@ export function ChangeRow({ theme, layout, item }: PluginTimelineItemProps<Timel
     try {
       const { workspaceId } = data;
       const [snapshot, state] = await Promise.all([getMemory({ workspaceId }), getGroup({ workspaceId })]);
-      const item = rowEntry(data.kind, data.entryId, snapshot);
+      const item = "unavailable" in snapshot ? ROW_UNAVAILABLE : rowEntry(data.kind, data.entryId, snapshot);
+      if (!("unavailable" in snapshot)) setSeenKey(snapshot.project.key);
       if (typeof item === "string") setNotice(item);
       else if (state.status !== "member") setNotice(noGroupText(state));
       else if (state.notes.status === "failed") setNotice(`Could not load the group's notes: ${state.notes.reason}`);
@@ -250,6 +259,7 @@ export function ChangeRow({ theme, layout, item }: PluginTimelineItemProps<Timel
       if (draft.kind === "memory") {
         const result = await updateMemory({
           workspaceId: data.workspaceId,
+          projectKey: seenKey,
           id: data.entryId,
           title: oneLine(draft.title),
           description: oneLine(draft.summary),
@@ -262,6 +272,7 @@ export function ChangeRow({ theme, layout, item }: PluginTimelineItemProps<Timel
       } else {
         const result = await updateDecision({
           workspaceId: data.workspaceId,
+          projectKey: seenKey,
           id: data.entryId,
           title: oneLine(draft.title),
           why: oneLine(draft.summary) || null,
@@ -403,6 +414,7 @@ export function ChangeRow({ theme, layout, item }: PluginTimelineItemProps<Timel
       <GroupBoundary fallback={() => <Text style={styles.muted}>Could not show the dialog.</Text>}>
         <EntryDialogs
           workspaceId={data.workspaceId}
+          projectKey={seenKey}
           theme={theme}
           compact={layout.compact}
           dialogs={dialogs}

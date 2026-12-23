@@ -10,6 +10,8 @@ New agents don't know what you decided yesterday, or which problem the last agen
 
 Put projects in a group to share notes between them, like how they relate or where things live. Use **Share with group** on a note: you edit a copy, then check the exact text and who will see it before you save. Agents can suggest a shared note, but only you can add or change one.
 
+Groups are in Settings → Agent Memory → Groups and in the Command Center (**Open memory groups**). On Paseo 0.22.2 and newer, a setting adds an icon for them at the bottom of the sidebar. It's off by default.
+
 **You stay in control**
 
 - Each agent save shows up in its chat with Undo and Edit.
@@ -21,6 +23,8 @@ Put projects in a group to share notes between them, like how they relate or whe
 **Limits**
 
 - Needs Paseo 0.17.5 or newer, and Codex 0.121 or newer for Codex agents.
+- Memory is kept per project. Workspaces without a project have none.
+- Two optional switches turn off Claude Code's and Codex's own memory for new sessions in Paseo. Both are off by default. They also apply in workspaces where this plugin has no memory.
 - Memory goes to the agent's model provider.
 - Some agents, like GitHub Copilot, only get the tools. They see no memory until they call the read tool.
 - An open session keeps its old prompt until it starts again, unless you turn on refresh.

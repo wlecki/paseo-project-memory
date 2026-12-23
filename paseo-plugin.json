@@ -4,6 +4,11 @@
   "description": "Decisions and small notes your agents share, in one project or a group of projects",
   "icon": "assets/icon.png",
   "media": [
+    "assets/listing-cover.png",
+    "assets/listing-panel.png",
+    "assets/listing-preview.png",
+    "assets/listing-groups.png",
+    "assets/listing-undo.png",
     "assets/panel-side.png",
     "assets/what-agents-see.png",
     "assets/groups.png",

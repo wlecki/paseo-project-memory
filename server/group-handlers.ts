@@ -47,7 +47,7 @@ import {
   type GroupsState,
 } from "./groups";
 import { loadForSession, sessionPrompt } from "./hook";
-import { workspaceDirectory, type ListedProject } from "./project";
+import { NoProjectError, workspaceDirectory, type ListedProject } from "./project";
 import { oldNoteIds } from "./prompt";
 import { cwdAllowed, hookEnabledFor } from "./rollout";
 import { readSavePolicy, type MemorySettingsHandle } from "./settings";
@@ -67,7 +67,7 @@ type Fit = Extract<Notes, { status: "ready" }>["fit"];
  * How many of the group's entries a new session lists, counted in the prompt the hook would build.
  * Undefined when the hook adds no prompt at all.
  */
-async function fitOf(project: ProjectRef, directory: string, group: MemoryGroup, doc: MemoryDoc, settings: MemorySettingsHandle): Promise<Fit> {
+async function fitOf(project: ProjectRef, directory: string | null, group: MemoryGroup, doc: MemoryDoc, settings: MemorySettingsHandle): Promise<Fit> {
   if (!hookEnabledFor(project.key) || !cwdAllowed(directory)) return undefined;
   try {
     const [loaded, policy] = await Promise.all([loadForSession(project), readSavePolicy(settings)]);
@@ -82,7 +82,7 @@ async function fitOf(project: ProjectRef, directory: string, group: MemoryGroup,
   }
 }
 
-async function notesOf(project: ProjectRef, directory: string, group: MemoryGroup, settings: MemorySettingsHandle): Promise<Notes> {
+async function notesOf(project: ProjectRef, directory: string | null, group: MemoryGroup, settings: MemorySettingsHandle): Promise<Notes> {
   const ref = groupRefOf(group);
   try {
     const doc = await loadDoc(ref);
@@ -109,7 +109,13 @@ export function makeGetWorkspaceGroupHandler(settings: MemorySettingsHandle) {
     if (before.status === "unreadable") return { status: "unavailable", path: before.path };
     // Most users have no groups, so don't ask Paseo for its projects then.
     if (!before.groups.length) return { status: "none" };
-    const { project, projects } = await actingProject(paseo, workspaceId);
+    const acting = await actingProject(paseo, workspaceId).catch((error: unknown) => {
+      if (error instanceof NoProjectError) return null;
+      throw error;
+    });
+    // A workspace without a project is in no group, and gets nothing of any group.
+    if (!acting) return { status: "none" };
+    const { project, projects } = acting;
     const state = await readGroups();
     const match = matchGroup(state, project);
     if (match.status !== "member") return match;
@@ -296,7 +302,7 @@ export async function handleReconnectMember(
     const kept = (group?.members ?? []).map((member) => member.projectId).filter((projectId) => !from.includes(projectId));
     // The revision covers a change since the read above. Without a group, editGroup says what's wrong.
     const fields = { name: group?.name ?? id, about: group?.about ?? "" };
-    await editGroup(id, { ...fields, projectIds: [...kept, ...to], revision, keepOthers: true }, projects);
+    await editGroup(id, { ...fields, projectIds: [...kept, ...to], revision, keepOthers: true, gone: from }, projects);
     return { status: "saved", id };
   });
 }

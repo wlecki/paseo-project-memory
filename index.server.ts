@@ -24,7 +24,7 @@ import {
   updateMemoryRpc,
   watchMemorySubscription,
 } from "./shared/memory";
-import { memorySettings } from "./shared/settings";
+import { groupsShortcutSubscription, memorySettings } from "./shared/settings";
 import {
   handleCheckGroupEntry,
   handleCreateGroup,
@@ -51,7 +51,9 @@ import {
   makePreviewHandler,
 } from "./server/handlers";
 import { registerSessionHook } from "./server/hook";
+import { forgetWorkspace } from "./server/project";
 import { registerIdleRefresh } from "./server/refresh";
+import { makeShortcutWatcher } from "./server/shortcut";
 
 export default function contribute(server: PluginServerContext) {
   const settings = server.registerSettings(memorySettings);
@@ -76,9 +78,15 @@ export default function contribute(server: PluginServerContext) {
   server.handle(reconnectMemberRpc, handleReconnectMember);
   server.handle(deleteGroupRpc, handleDeleteGroup);
   server.handle(watchGroupsSubscription, handleWatchGroups);
+  server.handle(groupsShortcutSubscription, makeShortcutWatcher(settings));
   const removeHook = registerSessionHook(server, settings);
   const removeRefresh = registerIdleRefresh(server, settings);
+  // Paseo stops listing an archived workspace, so the plugin stops answering for it too.
+  const removeArchive = server.addHook("workspace.archive.after", async ({ workspace }) => {
+    forgetWorkspace(workspace.id);
+  });
   return () => {
+    removeArchive();
     removeRefresh();
     removeHook();
   };

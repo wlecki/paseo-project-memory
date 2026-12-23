@@ -43,11 +43,20 @@ function readRollout(): Rollout {
 
 const rollout = readRollout();
 
-/** Cheap pre-check before any daemon lookup. */
-export function cwdAllowed(cwd: string): boolean {
+/** Cheap pre-check before any daemon lookup. A folder that isn't known is under no prefix. */
+export function cwdAllowed(cwd: string | null): boolean {
   const prefixes = rollout.cwdPrefixes;
   if (prefixes === null) return true;
+  if (!cwd) return false;
   return prefixes.some((prefix) => cwd === prefix || cwd.startsWith(`${prefix}/`));
+}
+
+/**
+ * A workspace without a project has no key. With a list of project keys it's in no rollout, so the
+ * hook leaves its sessions alone.
+ */
+export function hookEnabledWithoutProject(): boolean {
+  return rollout.projectKeys === null;
 }
 
 export function hookEnabledFor(projectKey: string): boolean {

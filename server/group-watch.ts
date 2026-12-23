@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import { mkdir, watch } from "node:fs/promises";
 import type { PaseoApi } from "@getpaseo/client";
 import { groupFor, onGroupsChange } from "./groups";
-import { resolveProject } from "./project";
+import { NoProjectError, resolveProject } from "./project";
 import { DATA_ROOT, onGroupEntriesChange } from "./store";
 
 /** The id of the group whose entries changed, or null when groups.json did. */
@@ -71,6 +71,9 @@ export function watchWorkspaceGroup(paseo: PaseoApi, workspaceId: string, signal
     void (async () => {
       const match = await groupFor(await resolveProject(paseo, workspaceId));
       if (match.status === "member" && match.group.id === groupId) notify();
-    })().catch((error: unknown) => console.error("[project-memory] group lookup for a panel failed", error));
+    })().catch((error: unknown) => {
+      // A workspace without a project is in no group.
+      if (!(error instanceof NoProjectError)) console.error("[project-memory] group lookup for a panel failed", error);
+    });
   });
 }

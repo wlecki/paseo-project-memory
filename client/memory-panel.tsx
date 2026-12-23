@@ -1,4 +1,4 @@
-import { type PluginWorkspacePanelProps, useRpc, useSubscription } from "@getpaseo/plugin/client";
+import { type PluginWorkspacePanelProps, useRpc, useSubscription, useWorkspace } from "@getpaseo/plugin/client";
 import { Icon, Loading, Markdown, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
@@ -14,6 +14,7 @@ import {
   type DecisionEntry,
   type MemoryChange,
   type MemoryEntry,
+  type MemorySnapshot,
   type MemoryType,
   deleteEntryRpc,
   getMemoryRpc,
@@ -32,6 +33,7 @@ import { GroupSection, useWorkspaceGroup } from "./group-section";
 import { Expandable, GroupBoundary, SectionTitle, SmallButton, showChangeToast } from "./panel-ui";
 import { Preview } from "./preview";
 import { memoryQueryKey, refreshMemory, type SavedEntry } from "./query";
+import { projectHint, shownMemory, unavailableReason, unavailableText } from "./unavailable";
 
 type Theme = PluginWorkspacePanelProps["theme"];
 
@@ -184,6 +186,11 @@ export type Styles = ReturnType<typeof useStyles>;
 
 interface Shared {
   workspaceId: string;
+  /**
+   * The key of the project whose notes are drawn. It goes along with every change, so the server
+   * can refuse one that was meant for the project the workspace had before.
+   */
+  projectKey: string | undefined;
   styles: Styles;
   theme: Theme;
   /** Opens the share dialog. Null when the project isn't in a group. */
@@ -282,12 +289,13 @@ function useRefresh(workspaceId: string) {
   return (saved?: SavedEntry) => refreshMemory(queryClient, workspaceId, saved);
 }
 
-function useDelete(workspaceId: string, kind: "memory" | "decision", id: string) {
+
+function useDelete(workspaceId: string, projectKey: string | undefined, kind: "memory" | "decision", id: string) {
   const toast = useToast();
   const refresh = useRefresh(workspaceId);
   const remove = useRpc(deleteEntryRpc);
   return useMutation({
-    mutationFn: () => remove({ workspaceId, kind, id }),
+    mutationFn: () => remove({ workspaceId, projectKey, kind, id }),
     onSuccess: async ({ undoSaved }) => {
       await refresh();
       showChangeToast(toast, undoSaved, `Deleted ${id}. Undo it under Recent changes.`);
@@ -304,11 +312,11 @@ function reviewAge(entry: MemoryEntry, review: Review, now: number): string {
   return entry.type === "status" ? formatStatusAge(entry.updated, review, now) : "";
 }
 
-function MemoryRow({ workspaceId, styles, theme, onShare, entry, review, now }: Shared & { entry: MemoryEntry; review: Review; now: number }) {
+function MemoryRow({ workspaceId, projectKey, styles, theme, onShare, entry, review, now }: Shared & { entry: MemoryEntry; review: Review; now: number }) {
   const toast = useToast();
   const refresh = useRefresh(workspaceId);
   const update = useRpc(updateMemoryRpc);
-  const deleteMutation = useDelete(workspaceId, "memory", entry.id);
+  const deleteMutation = useDelete(workspaceId, projectKey, "memory", entry.id);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(entry.title);
@@ -318,7 +326,7 @@ function MemoryRow({ workspaceId, styles, theme, onShare, entry, review, now }: 
 
   const saveMutation = useMutation({
     mutationFn: () =>
-      update({ workspaceId, id: entry.id, title: oneLine(title), description: oneLine(description), type, body: body.trim() }),
+      update({ workspaceId, projectKey, id: entry.id, title: oneLine(title), description: oneLine(description), type, body: body.trim() }),
     onSuccess: async ({ undoSaved }) => {
       setEditing(false);
       await refresh();
@@ -430,11 +438,11 @@ function MemoryRow({ workspaceId, styles, theme, onShare, entry, review, now }: 
   );
 }
 
-function DecisionRow({ workspaceId, styles, theme, onShare, entry }: Shared & { entry: DecisionEntry }) {
+function DecisionRow({ workspaceId, projectKey, styles, theme, onShare, entry }: Shared & { entry: DecisionEntry }) {
   const toast = useToast();
   const refresh = useRefresh(workspaceId);
   const update = useRpc(updateDecisionRpc);
-  const deleteMutation = useDelete(workspaceId, "decision", entry.id);
+  const deleteMutation = useDelete(workspaceId, projectKey, "decision", entry.id);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(entry.title);
@@ -445,6 +453,7 @@ function DecisionRow({ workspaceId, styles, theme, onShare, entry }: Shared & { 
     mutationFn: () =>
       update({
         workspaceId,
+        projectKey,
         id: entry.id,
         title: oneLine(title),
         why: oneLine(why) || null,
@@ -574,13 +583,13 @@ function DecisionRow({ workspaceId, styles, theme, onShare, entry }: Shared & { 
   );
 }
 
-function StaleItem({ workspaceId, styles, theme, entry, review, now }: Shared & { entry: MemoryEntry; review: Review; now: number }) {
+function StaleItem({ workspaceId, projectKey, styles, theme, entry, review, now }: Shared & { entry: MemoryEntry; review: Review; now: number }) {
   const toast = useToast();
   const refresh = useRefresh(workspaceId);
   const stillTrue = useRpc(stillTrueRpc);
-  const deleteMutation = useDelete(workspaceId, "memory", entry.id);
+  const deleteMutation = useDelete(workspaceId, projectKey, "memory", entry.id);
   const stillTrueMutation = useMutation({
-    mutationFn: () => stillTrue({ workspaceId, id: entry.id }),
+    mutationFn: () => stillTrue({ workspaceId, projectKey, id: entry.id }),
     onSuccess: async ({ undoSaved }) => {
       await refresh();
       showChangeToast(toast, undoSaved, `Marked ${entry.id} still true`);
@@ -620,6 +629,7 @@ function StaleItem({ workspaceId, styles, theme, entry, review, now }: Shared & 
 
 function ChangeLine({
   workspaceId,
+  projectKey,
   styles,
   theme,
   change,
@@ -631,7 +641,7 @@ function ChangeLine({
   const undo = useRpc(undoChangeRpc);
 
   const undoMutation = useMutation({
-    mutationFn: () => undo({ workspaceId, changeId: change.id }),
+    mutationFn: () => undo({ workspaceId, projectKey, changeId: change.id }),
     onSuccess: async (result) => {
       await refresh();
       toast.show(result.message, { variant: result.undone && result.undoSaved !== false ? "success" : "warning" });
@@ -673,21 +683,96 @@ function ChangeLine({
   );
 }
 
-export function MemoryPanel({ theme, layout, workspaceId }: PluginWorkspacePanelProps) {
+/**
+ * The panel of one workspace. The key gives every workspace its own instance, so nothing of the
+ * workspace shown before (notes, an open dialog, an unsaved edit) is left when the host reuses the panel.
+ */
+export function MemoryPanel(props: PluginWorkspacePanelProps) {
+  return <WorkspaceMemory key={props.workspaceId} {...props} />;
+}
+
+/** Loads the workspace's memory, and shows why there is none for a workspace without a project. */
+function WorkspaceMemory({ theme, layout, workspaceId }: PluginWorkspacePanelProps) {
   const styles = useStyles(theme, layout.compact);
+  const getMemory = useRpc(getMemoryRpc);
+  const hint = useWorkspace(workspaceId, projectHint);
+  const memoryQuery = useQuery({
+    queryKey: memoryQueryKey(workspaceId),
+    queryFn: () => getMemory({ workspaceId }),
+    // The app already knows that there is no project to ask about.
+    enabled: hint !== "none",
+    refetchInterval: (query) => (shownMemory(hint, query.state.data)?.split ? 15_000 : false),
+  });
+  const reason = unavailableReason(hint, memoryQuery.data);
+  if (reason) {
+    const { title, body, retry } = unavailableText(reason, hint);
+    return (
+      <View style={styles.screen}>
+        <View style={styles.header}>
+          <View style={styles.headerBody}>
+            <Text style={styles.headerTitle} numberOfLines={1} accessibilityRole="header">
+              Memory
+            </Text>
+          </View>
+        </View>
+        <ScrollView contentContainerStyle={styles.content}>
+          <View style={styles.empty}>
+            <Text style={styles.emptyTitle}>{title}</Text>
+            <Text style={styles.body}>{body}</Text>
+            {/* A failed check keeps the last answer, so say that it's old. */}
+            {retry && memoryQuery.isError && !memoryQuery.isFetching ? (
+              <Text style={styles.error}>
+                {`The last check failed, so this may be out of date. ${errorMessage(memoryQuery.error, "")}`.trim()}
+              </Text>
+            ) : null}
+            {retry ? (
+              <View style={styles.actions}>
+                <SmallButton
+                  styles={styles}
+                  theme={theme}
+                  icon="RefreshCw"
+                  label="Check again"
+                  accessibilityLabel="Check again for this workspace's memory"
+                  disabled={memoryQuery.isFetching}
+                  onPress={() => void memoryQuery.refetch()}
+                />
+              </View>
+            ) : null}
+          </View>
+        </ScrollView>
+      </View>
+    );
+  }
+  const data = shownMemory(hint, memoryQuery.data);
+  return (
+    <MemoryBody
+      // A new instance when the workspace's project becomes another one (a changed git remote), so
+      // no draft or open dialog of the project shown before can be saved into this one.
+      key={data?.project.key ?? ""}
+      theme={theme}
+      layout={layout}
+      workspaceId={workspaceId}
+      styles={styles}
+      data={data}
+      loadError={memoryQuery.isError ? { error: memoryQuery.error } : null}
+    />
+  );
+}
+
+interface BodyProps extends Pick<PluginWorkspacePanelProps, "theme" | "layout" | "workspaceId"> {
+  styles: Styles;
+  data: MemorySnapshot | undefined;
+  /** Set when the last load failed. The list of an earlier load stays under it. */
+  loadError: { error: unknown } | null;
+}
+
+function MemoryBody({ theme, layout, workspaceId, styles, data, loadError }: BodyProps) {
   const toast = useToast();
   const refresh = useRefresh(workspaceId);
-  const getMemory = useRpc(getMemoryRpc);
   const openFolder = useRpc(openFolderRpc);
   const [tab, setTab] = useState<Tab>("entries");
   const [showSuperseded, setShowSuperseded] = useState(false);
   const [now, setNow] = useState(() => Date.now());
-
-  const memoryQuery = useQuery({
-    queryKey: memoryQueryKey(workspaceId),
-    queryFn: () => getMemory({ workspaceId }),
-    refetchInterval: (query) => query.state.data?.split ? 15_000 : false,
-  });
 
   useSubscription(watchMemorySubscription, { workspaceId }, () => {
     void refresh();
@@ -708,10 +793,10 @@ export function MemoryPanel({ theme, layout, workspaceId }: PluginWorkspacePanel
   const groupQuery = useWorkspaceGroup(workspaceId);
   const dialogs = useEntryDialogs();
 
-  const data = memoryQuery.data;
   const membership = groupQuery.data?.status === "member" && groupQuery.data.notes.status === "ready" ? groupQuery.data.group : null;
   const shared: Shared = {
     workspaceId,
+    projectKey: data?.project.key,
     styles,
     theme,
     onShare: membership && ((item) => dialogs.open({ mode: "share", group: membership, item })),
@@ -821,12 +906,10 @@ export function MemoryPanel({ theme, layout, workspaceId }: PluginWorkspacePanel
       </View>
       {/* Hidden, not removed, so switching tabs keeps an unsaved edit. */}
       <View style={tab === "entries" ? styles.pane : styles.paneHidden}>
-        {memoryQuery.isError ? (
-          <Text style={styles.error}>{errorMessage(memoryQuery.error, "Could not load memory.")}</Text>
-        ) : null}
+        {loadError ? <Text style={styles.error}>{errorMessage(loadError.error, "Could not load memory.")}</Text> : null}
         {/* A failed refresh keeps the list, and any unsaved edit in it. */}
         {!data ? (
-          memoryQuery.isError ? null : <Loading />
+          loadError ? null : <Loading />
         ) : (
           <ScrollView contentContainerStyle={styles.content}>
             {data.split ? (
@@ -984,6 +1067,7 @@ export function MemoryPanel({ theme, layout, workspaceId }: PluginWorkspacePanel
       <GroupBoundary fallback={() => <Text style={styles.notice}>Could not show the dialog.</Text>}>
         <EntryDialogs
           workspaceId={workspaceId}
+          projectKey={data?.project.key}
           theme={theme}
           compact={layout.compact}
           dialogs={dialogs}

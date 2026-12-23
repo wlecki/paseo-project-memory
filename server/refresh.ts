@@ -3,7 +3,7 @@ import type { PaseoAgent, PaseoApi } from "@getpaseo/client";
 import type { PluginServerContext, PluginSessionOpenRequest } from "@getpaseo/plugin/server";
 import type { OpenSession, SessionState } from "../shared/memory";
 import type { MemorySettingsHandle } from "./settings";
-import { ProjectGoneError, resolveProject } from "./project";
+import { NoProjectError, resolveProject } from "./project";
 import { groupHashOf, hasGroups, loadGroup, readGroupsInTime } from "./group-load";
 import { matchGroup, onGroupsChange } from "./groups";
 import { contentHash } from "./prompt";
@@ -171,7 +171,7 @@ export async function openSessions(
       if (!workspaceId) return;
       const found = await resolveProject(paseo, workspaceId).catch((error: unknown) => {
         // Agents there get no memory either. Any other failure could hide sessions, so it's thrown.
-        if (error instanceof ProjectGoneError) return null;
+        if (error instanceof NoProjectError) return null;
         throw error;
       });
       if (found?.key === project.key) inProject.add(workspaceId);

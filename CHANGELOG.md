@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.1.0 (2026-12-23)
+
+- Workspaces without a project (Paseo 0.22 and newer) are handled. They get no memory: agents there get no block and no tools, and the Memory panel says why instead of showing an error. Before, two such workspaces on a host without project keys could have ended up with one shared folder. Nothing like that was seen in real data.
+- Your projects keep their keys, folders and notes.
+- A lookup that fails for a moment is a failure, not "no project". The next lookup asks Paseo again.
+- A workspace gets memory only when Paseo lists its project. An empty project list no longer moves a project to a `path:` key, and a key that names no project is refused.
+- An archived workspace loses its project's memory at once.
+- After a project gets another key (a changed git remote), the tools and the panel ask Paseo on every call and use the new key as soon as Paseo reports it. A session that opens in the next 30 seconds can still get the notes of the old key, unless its group check sees the change. A change that was already waiting when the key changed is not checked again.
+- Saving and removing, by an agent or in the panel, now needs an answer from Paseo about the project. Before, it also worked from a project list of up to 30 seconds ago. Reading still does.
+- A change in the panel is refused when the workspace's project became another one after the notes were loaded. Chat rows have no such check yet: they act on the project the workspace has now.
+- Sharing with a group uses one project list for the project that acts and for the projects that will see the note, and the newest one when the change had to wait. A new group or member gets its key from the newest list too.
+- **Open memory** in the Command Center uses the workspace layout on Paseo 0.19.0 and newer. Older apps keep the old way.
+- New in the Command Center: **Open memory groups**, from anywhere.
+- New setting **Show Groups in the sidebar**, off by default: an icon at the bottom of the sidebar that opens the Groups settings. Needs Paseo 0.22.2 or newer.
+- **Disable provider-native memory** now also applies where the plugin has no memory for a workspace: one without a project, one Paseo doesn't list, and one whose project has no usable key. The plugin adds no notes and no tools there, and with a switch on, new sessions start with that provider's own memory off. With it off, they keep it. A lookup that fails changes nothing.
+- `npm run check:sdk` checks the plugin against the oldest supported SDK and the latest one.
+- Five new images at the start of the plugin's listing. The screenshots come after them.
+- Still needs Paseo 0.17.5 or newer.
+
 ## 2.0.0 (2026-12-20)
 
 - The plugin is now called **Agent Memory**. Your install, your data and the tool names stay the same. The panel is now called **Memory**, and the settings have two screens: **General** and **Groups**. The switch **Share project memory with background agents** is now **Give memory to background agents**.

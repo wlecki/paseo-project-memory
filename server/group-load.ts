@@ -3,8 +3,8 @@ import type { MemoryGroup } from "../shared/groups";
 import type { MemoryDoc } from "./format";
 import { groupContentHash } from "./group-block";
 import { groupRefOf, matchGroup, readGroups, type GroupMatch, type GroupsState } from "./groups";
-import { listProjects } from "./project";
-import { loadDoc, type ProjectRef } from "./store";
+import { newestProjects } from "./project";
+import { MemoryRefusal, loadDoc, type ProjectRef } from "./store";
 
 /** Session opens wait on this, and a group must never cost a project its own block. */
 export const GROUP_LOAD_MS = 2_000;
@@ -79,11 +79,16 @@ async function within<T>(limitMs: number, task: (limit: AbortSignal) => Promise<
   return Promise.race([running, timeout]).finally(() => clearTimeout(timer));
 }
 
-/** The project with the key it has in Paseo right now. Throws when Paseo doesn't say. */
-async function withFreshKey(paseo: PaseoApi, project: ProjectRef, timeoutMs: number): Promise<ProjectRef> {
-  const found = (await listProjects(paseo, timeoutMs)).find(({ projectId }) => projectId === project.projectId);
-  if (!found) throw new Error("its key isn't in Paseo's project list");
-  return { ...project, key: found.key };
+/**
+ * The key the project has in Paseo right now. Null when Paseo answers and doesn't list it. Throws
+ * when Paseo doesn't say.
+ */
+async function freshKey(paseo: PaseoApi, project: ProjectRef, timeoutMs: number): Promise<string | null> {
+  // Without an id there is nothing to look up, and it must never match a project by accident.
+  if (!project.projectId) throw new Error("its id isn't known");
+  // Not an answer that a newer one has overtaken: the key in it can be the old one.
+  const found = (await newestProjects(paseo, timeoutMs)).find(({ projectId }) => projectId === project.projectId);
+  return found?.key ?? null;
 }
 
 function knowsId(group: MemoryGroup, { projectId }: ProjectRef): boolean {
@@ -93,9 +98,16 @@ function knowsId(group: MemoryGroup, { projectId }: ProjectRef): boolean {
 /**
  * Finds and loads the project's group within `limitMs`. Never throws, and takes no lock. Asks Paseo
  * only when the project's key is all that puts it in a group: that key is from a cache, and the
- * project may have another one by now.
+ * project may have another one by now. `onFreshKey` gets the key Paseo answered with, or null when
+ * Paseo doesn't list the project any more, so the caller can tell that what it loaded for the old
+ * key isn't this project's.
  */
-export async function loadGroup(paseo: PaseoApi, project: ProjectRef, limitMs = GROUP_LOAD_MS): Promise<GroupLoad> {
+export async function loadGroup(
+  paseo: PaseoApi,
+  project: ProjectRef,
+  limitMs = GROUP_LOAD_MS,
+  onFreshKey?: (key: string | null) => void,
+): Promise<GroupLoad> {
   const deadline = Date.now() + limitMs;
   let current = project;
   let checked = false;
@@ -110,8 +122,11 @@ export async function loadGroup(paseo: PaseoApi, project: ProjectRef, limitMs = 
     const match = matchGroup(await read(), current);
     if (match.status !== "member" || checked || knowsId(match.group, current)) return match;
     limit.throwIfAborted();
-    current = await withFreshKey(paseo, project, deadline - Date.now());
+    const key = await freshKey(paseo, project, deadline - Date.now());
     checked = true;
+    onFreshKey?.(key);
+    if (key === null) throw new Error("its key isn't in Paseo's project list");
+    current = { ...project, key };
     // Read again: the groups can have changed while Paseo answered.
     return matchGroup(await read(), current);
   };
@@ -159,6 +174,20 @@ export function loadedGroup(load: GroupLoad): LoadedGroup | null {
  */
 export async function loadGroupOf(paseo: PaseoApi, project: ProjectRef): Promise<LoadedGroup | null> {
   const load = await loadGroup(paseo, project);
+  if (load.status === "failed") console.error(`[project-memory] could not load group memory: ${load.reason}`);
+  return loadedGroup(load);
+}
+
+export const PROJECT_CHANGED = "Paseo reports another project for this workspace than a moment ago, so nothing was read. Try again.";
+
+/**
+ * loadGroupOf for a read on request. Refuses when Paseo says meanwhile that the project has another
+ * key or isn't listed: what the caller read for the old key isn't this project's then.
+ */
+export async function loadGroupToRead(paseo: PaseoApi, project: ProjectRef): Promise<LoadedGroup | null> {
+  let keyNow: string | null = project.key;
+  const load = await loadGroup(paseo, project, GROUP_LOAD_MS, (key) => void (keyNow = key));
+  if (keyNow !== project.key) throw new MemoryRefusal(PROJECT_CHANGED);
   if (load.status === "failed") console.error(`[project-memory] could not load group memory: ${load.reason}`);
   return loadedGroup(load);
 }

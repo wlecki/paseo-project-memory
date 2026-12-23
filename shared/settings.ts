@@ -1,4 +1,4 @@
-import { defineSettings } from "@getpaseo/plugin";
+import { defineSettings, defineSubscription } from "@getpaseo/plugin";
 import { z } from "zod";
 
 export const savePolicy = z.enum(["careful", "liberal"]);
@@ -23,5 +23,17 @@ export const memorySettings = defineSettings({
      * hidden subagents. Turn off to keep short helper tasks lean.
      */
     backgroundAgents: z.boolean().default(true),
+    /**
+     * Show an icon in the sidebar footer that opens the Groups settings (Paseo 0.22.2 and newer).
+     * Off by default: most projects are in no group, and the icon would be in every sidebar.
+     */
+    groupsShortcut: z.boolean().default(false),
   }),
+});
+
+/** Whether the Groups icon is wanted, sent when the app subscribes and after each change of the setting. */
+export const groupsShortcutSubscription = defineSubscription({
+  name: "settings.groups-shortcut",
+  input: z.object({}),
+  event: z.object({ shown: z.boolean() }),
 });

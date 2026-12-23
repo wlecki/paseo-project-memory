@@ -18,11 +18,13 @@ function run(kind: string): Record<string, boolean> | null {
 
 const expected: Record<string, Record<string, boolean>> = {
   // No file: every project gets memory.
-  missing: { cwdA: true, cwdAB: true, cwdAb: true, cwdX: true, k1: true, k2: true },
+  missing: { cwdA: true, cwdAB: true, cwdAb: true, cwdX: true, k1: true, k2: true, noProject: true, nativeOffWithoutProject: true },
   // Only listed keys, and cwds under a listed prefix (not just starting with the same text).
-  limited: { cwdA: true, cwdAB: true, cwdAb: false, cwdX: false, k1: true, k2: false },
+  // A workspace without a project has no key, so a list of keys leaves it out. Its sessions keep
+  // the provider's own memory, also with the switch on.
+  limited: { cwdA: true, cwdAB: true, cwdAb: false, cwdX: false, k1: true, k2: false, noProject: false, nativeOffWithoutProject: false },
   // A broken file turns memory off everywhere.
-  broken: { cwdA: false, cwdAB: false, cwdAb: false, cwdX: false, k1: false, k2: false },
+  broken: { cwdA: false, cwdAB: false, cwdAb: false, cwdX: false, k1: false, k2: false, noProject: false, nativeOffWithoutProject: false },
 };
 
 for (const [kind, want] of Object.entries(expected)) {

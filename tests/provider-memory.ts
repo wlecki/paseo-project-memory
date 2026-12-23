@@ -11,6 +11,7 @@ const defaults = memorySettings.schema.parse({});
 ok(defaults.turnOffClaudeMemory === false && defaults.turnOffCodexMemory === false, "both switches default to off");
 const saved = memorySettings.schema.parse({ turnOffClaudeMemory: true });
 ok(saved.turnOffClaudeMemory && !saved.turnOffCodexMemory, "saved Claude setting survives upgrade");
+ok(defaults.groupsShortcut === false && saved.groupsShortcut === false, "the sidebar icon is off by default, also for saved settings from before");
 
 const ENV = "CLAUDE_CODE_DISABLE_AUTO_MEMORY";
 const paseo: any = {

@@ -169,7 +169,19 @@ export function slugFor(key: string): string {
   return `${readable || "project"}-${hash}`;
 }
 
+/** A `path:` key made from a missing root. Every workspace without a project would share its folder. */
+const ROOTLESS_KEY = /^path:\s*(?:null|undefined)?\s*$/;
+
+/** False for a key that names no project. */
+export function isProjectKey(key: unknown): key is string {
+  return typeof key === "string" && key.trim() !== "" && !ROOTLESS_KEY.test(key);
+}
+
+/** Throws on a key that names no project, so no folder is ever read or made for it. */
 export function projectFolder(project: ProjectRef): string {
+  if (!isProjectKey(project.key)) {
+    throw new Error(`"${String(project.key)}" is not a project key, so it has no memory folder.`);
+  }
   return path.join(DATA_ROOT, slugFor(project.key));
 }
 

@@ -485,6 +485,8 @@ export function useEntryDialogs() {
 
 interface DialogsProps {
   workspaceId: string;
+  /** The key of the project whose entry is shared, when the caller knows it. */
+  projectKey?: string;
   theme: Theme;
   compact: boolean;
   dialogs: ReturnType<typeof useEntryDialogs>;
@@ -493,7 +495,7 @@ interface DialogsProps {
 }
 
 /** The share, add and edit dialog. Plain state only, no query client, so a chat row can use it. */
-export function EntryDialogs({ workspaceId, theme, compact, dialogs, onChanged }: DialogsProps) {
+export function EntryDialogs({ workspaceId, projectKey, theme, compact, dialogs, onChanged }: DialogsProps) {
   const styles = useDialogStyles(theme, compact);
   const toast = useToast();
   const checkEntry = useRpc(checkGroupEntryRpc);
@@ -570,7 +572,7 @@ export function EntryDialogs({ workspaceId, theme, compact, dialogs, onChanged }
     run("deleting", (error) => errorMessage(error, "Could not delete the original."), async () => {
       if (target.mode !== "share") return;
       const original = target.item;
-      const { undoSaved } = await deleteOriginal({ workspaceId, kind: original.kind, id: original.entry.id });
+      const { undoSaved } = await deleteOriginal({ workspaceId, projectKey, kind: original.kind, id: original.entry.id });
       change({ busy: null });
       onChanged();
       if (undoSaved === false) toast.show("Change saved, but it can't be undone.", { variant: "warning" });

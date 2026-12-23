@@ -13,7 +13,7 @@ const groups = await import(root + "/server/groups.ts");
 const { listProjects, resolveProject } = await import(root + "/server/project.ts");
 const { handleListGroups } = await import(root + "/server/group-handlers.ts");
 const { readUsage } = await import(root + "/server/usage.ts");
-const { registerSessionHook } = await import(root + "/server/hook.ts");
+const { CLAUDE_MEMORY_ENV, registerSessionHook } = await import(root + "/server/hook.ts");
 const { settingsFor } = await import("./preview-env");
 checkDataRoot(store.DATA_ROOT);
 
@@ -36,16 +36,21 @@ const paseo: any = {
     return { projects: answer ? await answer(now) : now };
   } },
 };
+/** Settings a step turns on for the opens that follow. */
+const hookValues: Record<string, unknown> = {};
+const hookSettings: any = { ...settingsFor("careful"), read: async () => ({ status: "ready", revision: "1", values: { savePolicy: "careful", autoRefresh: false, ...hookValues } }) };
 const register = () => {
   let hook: any;
-  const stop = registerSessionHook({ addHook: (_: string, h: any) => { hook = h; return () => {}; } } as any, settingsFor("careful"));
-  const open = async (id: string): Promise<string[]> => {
+  const stop = registerSessionHook({ addHook: (_: string, h: any) => { hook = h; return () => {}; } } as any, hookSettings);
+  /** What the hook answers: the changed request, or undefined when it leaves the session alone. */
+  const openRaw = (id: string): Promise<any> => {
     const request = { agentId: `a-${id}`, workspaceId: `ws_${id}`, provider: "claude", cwd: `/work/${id}`, reason: "create", purpose: "interactive", background: false, tools: [], env: {} };
-    return (await hook({ request }, { paseo }))?.appendSystemPrompt ?? [];
+    return hook({ request }, { paseo });
   };
-  return { open, stop };
+  const open = async (id: string): Promise<string[]> => (await openRaw(id))?.appendSystemPrompt ?? [];
+  return { open, openRaw, stop };
 };
-const { open } = register();
+const { open, openRaw } = register();
 const timed = async <T>(task: () => Promise<T>): Promise<[T, number]> => {
   const started = performance.now();
   const result = await task();
@@ -268,7 +273,46 @@ await step("5: a match by key alone is checked with a fresh project list", async
   // blog gets its own remote. The key cache still has the old one.
   list = [project("shop", "k-shop"), project("blog", "k-blog"), project("docs", "k-docs")];
   assert.equal((await resolveProject(paseo, "ws_blog")).key, "k-shop");
-  assert(!(await open("blog")).join().includes("Note 1"), "it isn't a clone any more");
+  const moved = (await open("blog")).join();
+  assert(!moved.includes("Note 1"), "it isn't a clone any more");
+  assert(moved.includes("Own blog") && !moved.includes("Own shop"), "and it gets its own notes, not those of the key it had");
+  assert.equal((await resolveProject(paseo, "ws_blog")).key, "k-blog");
+
+  // Paseo answers that the clone isn't a project any more. It gets nothing, also not what it had before.
+  list = [project("shop", "k-shop"), project("blog", "k-shop"), project("docs", "k-docs")];
+  await listProjects(paseo);
+  assert.match((await open("blog")).join(), /Own shop/);
+  const all = list;
+  list = [project("shop", "k-shop"), project("docs", "k-docs")];
+  // The workspace is still there, only its project is gone from the list.
+  paseo.workspaces.ref = (ws: string) => ({ refresh: async () => all.find((item) => item.projectId === `p_${ws.slice(3)}`) ?? null });
+  const asked = listCalls;
+  // It's a workspace without a project now, so the switch for the provider's own memory still applies.
+  hookValues.turnOffClaudeMemory = true;
+  const gone = await openRaw("blog");
+  delete hookValues.turnOffClaudeMemory;
+  assert.deepEqual([gone.appendSystemPrompt, gone.tools], [undefined, []], "no notes of the key it had");
+  assert.equal(gone.env[CLAUDE_MEMORY_ENV], "1");
+  assert.equal(listCalls, asked + 1, "and Paseo isn't asked a second time for a project it just said it doesn't have");
+  assert.equal(await openRaw("blog"), undefined, "with the switch off the session is left as it is");
+  list = [project("shop", "k-shop"), project("blog", "k-blog"), project("docs", "k-docs")];
+  paseo.workspaces.ref = (ws: string) => ({ refresh: async () => list.find((item) => item.projectId === `p_${ws.slice(3)}`) ?? null });
+  await listProjects(paseo);
+
+  // The answer to the group check comes in after a newer list. The clone has its own remote in the newer one.
+  list = [project("shop", "k-shop"), project("blog", "k-shop"), project("docs", "k-docs")];
+  await listProjects(paseo);
+  let sendOld = () => {};
+  answer = (projects) => new Promise((resolve) => { sendOld = () => resolve(projects); });
+  const opening = open("blog");
+  await sleep(50);
+  answer = null;
+  list = [project("shop", "k-shop"), project("blog", "k-blog"), project("docs", "k-docs")];
+  await listProjects(paseo);
+  sendOld();
+  const overtaken = (await opening).join();
+  assert(!overtaken.includes("Note 1") && !overtaken.includes("Own shop"), "the overtaken answer doesn't keep it in the group");
+  assert(overtaken.includes("Own blog"));
 
   for (const fails of [async () => { throw new Error("daemon is busy"); }, () => new Promise<any[]>(() => {})]) {
     list = [project("shop", "k-shop"), project("blog", "k-shop"), project("docs", "k-docs")];

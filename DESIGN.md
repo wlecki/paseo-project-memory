@@ -343,7 +343,8 @@ matches no project's key, until `updateMembers` can store the real one.
 ### What agents can do
 
 Agents, subagents included, can only read. An id from an agent never picks the folder:
-`loadGroupOf` finds the project's own group first, on every call.
+the plugin finds the project's own group first, on every call (`loadGroupToRead` for a read,
+`loadGroupOf` for the hints of a save).
 
 - A plain read and a search list the group's entries after the project's. A plain read ends with the
   rules from `server/group-text.ts`. `type: "status"` skips the group.
@@ -443,6 +444,10 @@ Groups stay on one daemon.
   `projectKey`, which stays the same when a project is added again and is shared by all clones of
   a git remote. For a folder without git it includes the path, so moving the folder starts a new
   memory. Hosts that report no keys at all fall back to `path:<project root>`.
+- A workspace without a project (Paseo 0.22 and newer) has no key, so its agents get no block and
+  no tools. The native memory switches still apply there. Paseo hides such a workspace from
+  plugins, so the plugin's server usually sees it as missing. Both cases are logged once per
+  workspace, not as an error. See "Workspaces without a project".
 - The hook adds the three tools and appends the block, and the group section if there is one, to the
   system prompt. The read and remove
   tools are built once. The save tool is the one for the save policy the hook read, so its
@@ -471,9 +476,30 @@ read tool returns the usage text too.
 They apply the next time Paseo opens a session that uses this plugin. Existing native memories, global
 settings and sessions outside Paseo stay as they are.
 
+A switch that is on also applies where a session gets no notes and no tools from this plugin
+because Paseo answered that there is no project memory for the workspace. That is any of the three
+answers in "Workspaces without a project": a workspace without a project, one Paseo doesn't list,
+and one whose project has no usable key in Paseo's list. The last one is a project, so this is
+wider than "no project". The reason for it: with the switch on the user wants that memory off in
+Paseo, and the session gets nothing from the plugin either way. To keep the provider's memory for
+listed projects without a key, skip the `project-missing` reason in the hook's catch
+(`server/hook.ts`).
+
+The same rules hold as for other sessions: history opens are skipped, and background agents too
+when `backgroundAgents` is off. These cases leave the provider's memory on:
+
+- Paseo didn't answer in time or the lookup failed. The plugin doesn't know then whether the
+  workspace has a project. That includes an open that got no answer while its workspace was
+  archived.
+- The hook's 10 seconds are over.
+- The settings can't be read. The switches fall back to off.
+- `rollout.json` limits the hook to some project keys. A workspace without a project has no key,
+  so it can't be on the list. A limit by `cwdPrefixes` alone works as for other sessions.
+
 The Codex switch needs `/bin/sh` on the daemon machine and a Codex provider that supports launch
 wrappers (`launchWrap: true` in Paseo). Paseo allows one wrapper per session. If the provider doesn't
-support it or another plugin sets a different one, the session doesn't open.
+support it or another plugin sets a different one, the session doesn't open. With the switch on,
+that includes Codex sessions in workspaces without a project.
 
 For a clean start, create a new Codex thread. A resumed one can still have native memories in its
 history. A later Codex process with memory on can still process threads that were eligible before the
@@ -498,6 +524,101 @@ switch. Checked with Paseo 0.21.1 and Codex CLI 0.177.3.
 
 The Paseo home is `$PASEO_HOME`, or `~/.paseo`. `<slug>` is a readable part of the project key
 (up to 80 characters) plus the first 10 hex characters of its SHA-256.
+
+### Workspaces without a project
+
+Since Paseo 0.22 a workspace can belong to no project. Its project id, name and root path are null
+then, and memory is kept per project, so there is nothing to key it by.
+
+`server/project.ts` checks what Paseo sends before it uses or remembers it, and tells three answers
+apart from a failed lookup:
+
+| Answer | Meaning |
+| --- | --- |
+| `no-project` | Paseo sent the workspace with a null project id. |
+| `workspace-missing` | Paseo doesn't list the workspace for the plugin. Paseo 0.22 answers like this for a workspace without a project, and also for one that is archived or removed. |
+| `project-missing` | The workspace has a project id, but Paseo's project list has no usable project for it. See the list below. |
+
+A workspace record alone never gives a key. The project must be in Paseo's project list, and
+`listProjects` is the only place a project gets its key, for memory and for groups. A project is
+left out of that list, and its workspaces are `project-missing`, when:
+
+- it isn't listed, or the list is empty,
+- it has no key on a host that reports keys. One key of any kind in the list, also a broken one,
+  means that the host reports them,
+- its key names no project (`path:null`, for one). No `path:` key replaces it,
+- the host reports no keys and the project has no root path, or the workspace reports another root
+  path than the list.
+
+What follows from that:
+
+- None of the three answers gets a key or a folder. The `path:` fallback is only built from a real
+  root path of a listed project, and `projectFolder` refuses a key like `path:null`, so two such
+  workspaces can never share a folder.
+- None of them is remembered. The next lookup asks Paseo again, so a workspace gets its memory as
+  soon as Paseo lists its project. One call asks Paseo at most once about the workspace and once
+  for the list.
+- A lookup that fails (a timeout, a lost connection) is an error and not one of these answers. A
+  workspace that is already known isn't looked up again, so a failing workspace lookup doesn't
+  take its memory away. It still needs the project list, which is kept for 30 seconds.
+- A known workspace is forgotten when Paseo archives it (the `workspace.archive.after` hook), and
+  when its project is no longer in the list. Paseo stops listing an archived workspace, so the
+  plugin stops answering for it too. A lookup that was still running when the archive came is
+  refused as well, also when Paseo then gave it no answer.
+- When two lookups of one workspace overlap, the one that started later decides what is remembered.
+  The answer of the earlier one is older, so it neither replaces nor removes that. A call that only
+  used what was remembered removes the entry only when it's still the one it used.
+- The tools answer with one line saying why there is no memory. The panel's RPC returns the reason
+  as a value, and every write RPC rejects. Group RPCs treat such a workspace as in no group, and a
+  panel there isn't told about changes in groups.
+- Existing keys and folders don't change: `remote:`, `host:` and `path:` keys are built as before.
+
+There are three ways to find a workspace's project:
+
+- `resolveCurrentProject` asks Paseo for the project list every time. Everything that writes uses
+  it: the save and remove tools, the panel's changes, undo and Open folder. So a change starts
+  with the key the project has at that moment. It fails when Paseo doesn't answer.
+- `resolveForRead` does the same for the read tool, the panel's notes and the preview. When Paseo
+  doesn't answer and the workspace is already known, it uses the list of a moment ago. If the group
+  check of the read tool or the preview then hears of another key, nothing is returned.
+- `resolveProject` can use a list that is up to 30 seconds old. Session opens, the panel's
+  subscription and idle refresh use it, so an open still gets the project's own notes when Paseo's
+  list fails or hangs for a moment.
+
+So after a project gets another key (a changed git remote), a session that opens within 30 seconds
+can still get the notes of the old key. When the group check of that open asks Paseo and hears of
+another key, the hook loads again for the new one. When it hears that the project isn't listed any
+more, the session gets nothing. A list that arrives after a newer one is never used: the newer one
+takes its place.
+
+The panel sends the key of the project whose notes it has drawn with every change (`projectKey`
+in the RPC input). The server refuses the change when the workspace's project has another key by
+then. Ids like `d1` exist in every project, so the change would land on another entry. The panel's
+body is also a new instance for another project key, so no open draft is carried over. A client
+that sends no key (an older one) isn't checked.
+
+Group changes check the project list again under the groups lock: a share that waited for the lock
+uses the newest list the plugin has for the project that acts and for the projects that will see
+the note, and a new group or member gets the key from that list. Reconnect is refused when the
+missing project's id is back.
+
+What these checks don't cover. All of it needs the project's key to change, or the workspace to be
+archived, in the middle of the action, and was the same in 2.0.0:
+
+- A chat row has no key of its own. Edit and Share from a row load the entry with that id from the
+  project the workspace has now, and send that project's key. Undo from a row sends no key: a change
+  id is random, so it finds nothing in another project's folder unless the folder was copied.
+- A Share draft that was closed and opened again on a chat row is kept by entry id. After a key
+  change it can be the text of the old key's entry next to the new key's entry as the original.
+- The check is made when a request starts. A write that then waits for another writer of the same
+  folder is not checked again, and neither is a share after its last reads.
+- A read or a preview that already found its project returns that project's notes, also when
+  another lookup hears of a new key before it's done.
+- The panel's preview and group section are cached per workspace, so they can show the old key's
+  answer until the next load succeeds. The panel's subscription keeps watching the folder it
+  started with until the panel loads again.
+- Reconnect looks at project ids. A missing project that came back under a new id with the old key
+  is still replaced.
 
 ### Older notes after adding a Git remote
 
@@ -632,13 +753,42 @@ The header and **Entries** tab include:
    entries fit in the prompt, and its own recent changes with Undo. Without a group it's one line
    with a link to the settings.
 
+For a workspace without project memory the panel shows only a short text that says why, and that
+agents there get no block and no tools. The app knows when a workspace has no project
+(`useWorkspace`), so the panel doesn't ask the daemon then, and that answer is final. In the other
+cases it shows what the daemon answered, with **Check again**, and says so when a check failed.
+Each workspace has its own panel instance and query, so the notes of the workspace shown before are
+never drawn for the next one. A failed load still keeps the list of the same workspace, with the
+error above it.
+
+The Command Center has **Open memory** (in a workspace) and **Open memory groups** (outside
+workspaces too, for the host the app is on). The first uses `workspaceLayout.open` on Paseo 0.19.0
+and newer, and the deprecated `openPanel` on older apps. The plugin is built against the oldest SDK
+it supports, so `client/host.ts` looks for the newer API when it runs. While the app is still
+loading its stored layouts, the layout throws `PluginWorkspaceUnavailableError`. The plugin calls
+`openPanel` then, which waits for them.
+
+The General screen has **Show Groups in the sidebar**, off by default. When it's on, an icon at the
+bottom of the sidebar opens the Groups screen. It's off by default because most projects have no
+group, and the icon would take a place in every sidebar for a settings screen. It needs Paseo 0.22.2
+or newer (`addSidebarFooterIcon`), and older apps don't show the switch. The client subscribes to
+`settings.groups-shortcut` (`server/shortcut.ts`) and adds or removes the icon when the setting
+changes, so no reload is needed. An icon that is removed frees its place. A component that only
+draws nothing would keep it. Settings that can't be read when the app subscribes count as off, and
+an update that can't be read keeps what was shown.
+
+The setting is per host, and Paseo shows one icon for the plugin however many hosts are connected.
+So with two hosts the icon is there when either has the setting on. Paseo draws it from the host of
+the screen the app shows when that host has it on, and from another host that has it on otherwise.
+A press opens the Groups screen of the host it was drawn from.
+
 Entries of a project in a group also have **Share with group**. The plugin has two settings screens:
 General and Groups (`client/groups-screen.tsx`).
 
 ## Refresh open agents
 
 Setting `autoRefresh`, off by default (`server/refresh.ts`). Without it, agents get changes at
-their next session start, and the read tool always returns the current memory.
+their next session start, and the read tool returns the current memory.
 
 The hook records two content hashes for visible sessions, one for the project and one for its group,
 even when idle refresh is off.
@@ -702,6 +852,7 @@ says both.
 - Running agents see changes at their next session start, unless refresh is on.
 - Open folder doesn't work on Windows daemons.
 - For a project without git, the key includes the path, so moving the folder starts a new memory.
+- A workspace without a project has no memory.
 
 ## Rollout file
 
@@ -723,7 +874,18 @@ The panel works in every project and shows a notice when the hook skips it.
 
 ## Tested with
 
-Version 1.2.0 was checked on Paseo 0.18.1, with one top-level agent each:
+The plugin needs Paseo 0.17.5 or newer (launch wrappers), and `package.json` pins that SDK, so
+`npm run typecheck` and `npm test` check the oldest supported version. `npm run check:sdk` runs
+both again in scratch copies, against the pinned SDK and the latest stable one. Give it versions to
+check others: `npm run check:sdk -- pinned 0.22.3`.
+
+For 2.1.0, the typecheck and all test suites passed against SDK 0.17.5, 0.22.3 and 0.22.4. These
+are automated checks only, with a fake Paseo API. Newer APIs are optional and looked for at run time:
+the workspace layout (0.19.0), workspaces without a project (0.22.0) and the icon in the sidebar
+footer (0.22.2).
+
+The documented check with four providers was version 1.2.0 on Paseo 0.18.1, with one top-level
+agent each:
 
 - Claude Code 2.1.332, Codex 0.172.0 and Pi 1.7.0 got the memory in the prompt. They could save and
   remove.

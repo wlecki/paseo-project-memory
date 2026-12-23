@@ -14,7 +14,7 @@ import {
   type MemoryGroup,
 } from "../shared/groups";
 import { oneLine, today } from "./format";
-import { isOutdated, type ListedProject } from "./project";
+import { isOutdated, newestOf, type ListedProject } from "./project";
 import {
   DATA_ROOT,
   MemoryRefusal,
@@ -285,6 +285,8 @@ export interface EditGroupInput extends GroupInput {
   revision?: string;
   /** Set it when the user didn't choose the whole list: projects that are only in through a stored key stay too. */
   keepOthers?: boolean;
+  /** Projects this edit replaces because Paseo doesn't list them. Refused when one is back. */
+  gone?: string[];
 }
 
 async function writableGroups() {
@@ -364,7 +366,8 @@ export async function createGroup(input: GroupInput & { id: string }, projects: 
     if (groups.some((group) => group.id === id) || retiredIds.includes(id) || (await folderExists(id))) {
       throw new MemoryRefusal("This id is taken or was used before. Pick another one.");
     }
-    const group = { id, ...fields, created: today(), members: membersFor(input.projectIds, [], groups, projects) };
+    // A newer list can have come in during the wait for the lock. Its keys are the ones to store.
+    const group = { id, ...fields, created: today(), members: membersFor(input.projectIds, [], groups, newestOf(projects)) };
     await writeGroups({ groups: [...groups, group], retiredIds });
     return group;
   });
@@ -400,8 +403,10 @@ export async function editGroup(id: string, input: EditGroupInput, projects: Lis
     const group = existingGroup(groups, id);
     if (input.revision !== undefined && input.revision !== groupRevision(group)) throw new GroupChanged();
     const others = groups.filter((item) => item !== group);
-    const members = membersFor(input.projectIds, group.members, others, projects);
-    const edited = { ...group, ...fields, members: input.keepOthers ? members : withoutOldKeys(members, others, projects) };
+    const current = newestOf(projects);
+    if (input.gone?.some((projectId) => current.some((project) => project.projectId === projectId))) throw new GroupChanged();
+    const members = membersFor(input.projectIds, group.members, others, current);
+    const edited = { ...group, ...fields, members: input.keepOthers ? members : withoutOldKeys(members, others, current) };
     await writeGroups({ groups: groups.map((item) => (item === group ? edited : item)), retiredIds });
     return edited;
   });

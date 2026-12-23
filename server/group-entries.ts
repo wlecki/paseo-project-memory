@@ -31,7 +31,7 @@ import {
   type Audience,
 } from "./groups";
 import { LINK } from "./links";
-import { listProjects, resolveProject, type ListedProject } from "./project";
+import { newestOf, newestProjects, resolveProjectIn, type ListedProject } from "./project";
 import { findSimilar } from "./similar";
 import {
   EntryChanged,
@@ -54,7 +54,8 @@ import {
 /** Paseo's projects right now, with the members in groups.json updated to match. Call it outside locks. */
 export async function freshProjects(paseo: PaseoApi): Promise<ListedProject[]> {
   const before = await readGroups();
-  const projects = await listProjects(paseo);
+  // When the answer to a later request came in first, that newer list.
+  const projects = await newestProjects(paseo);
   await updateMembers(projects, before);
   return projects;
 }
@@ -64,10 +65,12 @@ interface Acting {
   projects: ListedProject[];
 }
 
-/** The workspace's project and the list it's in, both fresh: listing also refreshes the key resolveProject uses. */
+/**
+ * The workspace's project and the list it's in, both fresh and from one answer of Paseo. So the
+ * project that acts and the projects a change is confirmed for can't come from different lists.
+ */
 export async function actingProject(paseo: PaseoApi, workspaceId: string): Promise<Acting> {
-  const projects = await freshProjects(paseo);
-  return { projects, project: await resolveProject(paseo, workspaceId) };
+  return resolveProjectIn(paseo, workspaceId, await freshProjects(paseo));
 }
 
 /** Items with the same key as one row, sorted by name. Clones of one repo share a key. */
@@ -124,9 +127,14 @@ function changeGroup<T>(
 ): Promise<T | Left | Refused> {
   return outcome(() =>
     withGroup<T | Left>(groupId, async (ref, group, state) => {
+      // The wait for the lock can be long. When a newer project list came in meanwhile, that one
+      // says who is in the group now, for the project that acts and for the ones that will see it.
+      const current = newestOf(projects);
+      const now = current === projects ? project : current.find((item) => item.projectId === project.projectId);
+      if (now?.key !== project.key) return LEFT;
       const match = matchGroup(state, project);
       if (match.status !== "member" || match.group.id !== groupId) return LEFT;
-      return task(ref, audienceOf(group, state, projects));
+      return task(ref, audienceOf(group, state, current));
     }),
   );
 }

@@ -20,11 +20,11 @@ import {
 } from "../shared/memory";
 import { groupEntryRef } from "../shared/groups";
 import { oneLine, type MemoryDoc } from "./format";
-import { loadGroupOf, type LoadedGroup } from "./group-load";
+import { loadGroupOf, loadGroupToRead, type LoadedGroup } from "./group-load";
 import { groupEntryText } from "./group-render";
 import { GROUP_LOAD_FAILED } from "./group-text";
 import { groupFor } from "./groups";
-import { resolveProject } from "./project";
+import { NoProjectError, resolveCurrentProject, resolveForRead } from "./project";
 import { decisionLine, foundInGroup, isPlainRead, memoryLine, readText, readsGroup } from "./read";
 import { POLICY } from "./prompt";
 import { findInGroup, linkContext, linkedFrom, linkedFromContext, linksToGroup, missingLinks } from "./links";
@@ -70,10 +70,17 @@ function requireTopLevel(context: AgentToolContext): void {
   }
 }
 
-async function projectFor(context: AgentToolContext): Promise<ProjectRef> {
+/** `reading` may use the project list of a moment ago when Paseo doesn't answer. A change never does. */
+async function projectFor(context: AgentToolContext, reading = false): Promise<ProjectRef> {
   const workspaceId = context.agent.workspaceId;
   if (!workspaceId) throw new MemoryRefusal("This agent is not in a Paseo workspace, so it has no project memory.");
-  return resolveProject(context.paseo, workspaceId);
+  // Asked from Paseo now: a tool call reads or writes for the project the workspace has at this moment.
+  const resolve = reading ? resolveForRead : resolveCurrentProject;
+  return resolve(context.paseo, workspaceId).catch((error: unknown) => {
+    // A plain answer for the agent. Sessions opened in such a workspace don't get the tools at all.
+    if (error instanceof NoProjectError) throw new MemoryRefusal(error.message);
+    throw error;
+  });
 }
 
 /** Longer than any real id, so a wrong id gets a useful answer instead of a schema error. */
@@ -146,7 +153,7 @@ async function readEntry(paseo: PaseoApi, project: ProjectRef, doc: MemoryDoc, i
   const missing = `No memory or decision "${id}" in this project.`;
   const notFound = { isError: true, text: `${missing} Call project_memory_read without arguments for the index.` };
   if (id.includes("/")) {
-    const group = await loadGroupOf(paseo, project);
+    const group = await loadGroupToRead(paseo, project);
     const item = findInGroup(group, id);
     if (group && item) {
       countOpened(group.id, item.entry.id);
@@ -159,10 +166,10 @@ async function readEntry(paseo: PaseoApi, project: ProjectRef, doc: MemoryDoc, i
   const decision = kindOfId(id) === "decision" ? findDecision(doc, id) : undefined;
   const memory = decision ? undefined : findMemory(doc, id);
   if (decision || memory) {
-    const group = linksToGroup(decision ? decision.details : memory!.body) ? await loadGroupOf(paseo, project) : null;
+    const group = linksToGroup(decision ? decision.details : memory!.body) ? await loadGroupToRead(paseo, project) : null;
     return { text: [decision ? fullDecision(decision) : fullMemory(memory!), ...linkContext(doc, id, group)].join("\n") };
   }
-  const group = await loadGroupOf(paseo, project);
+  const group = await loadGroupToRead(paseo, project);
   const ref = group && groupEntryRef(group.id, id);
   return ref && findInGroup(group, ref) ? { isError: true, text: `${missing} The group has ${ref}.` } : notFound;
 }
@@ -192,12 +199,12 @@ export function makeReadTool(settings: MemorySettingsHandle | null) {
     }),
     async execute(input, context) {
       try {
-        const project = await projectFor(context);
+        const project = await projectFor(context, true);
         const doc = await loadDoc(project);
         if (input.id) return await readEntry(context.paseo, project, doc, input.id.trim());
         // Agents without the block (ACP providers) get the save policy here.
         const policy = isPlainRead(input) && settings ? await readSavePolicy(settings) : "careful";
-        const group = readsGroup(input) ? await loadGroupOf(context.paseo, project) : null;
+        const group = readsGroup(input) ? await loadGroupToRead(context.paseo, project) : null;
         if (group) countFound(group.id, foundInGroup(group, input));
         return { text: readText(doc, input, policy, new Date(), group) };
       } catch (error) {

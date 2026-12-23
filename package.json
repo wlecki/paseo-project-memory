@@ -1,6 +1,6 @@
 {
   "name": "paseo-plugin-project-memory",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Decisions and small notes your agents share, in one project or a group of projects",
   "keywords": [
     "paseo",
@@ -33,7 +33,8 @@
   ],
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.server.json",
-    "test": "sh tests/run.sh"
+    "test": "sh tests/run.sh",
+    "check:sdk": "sh scripts/check-sdk.sh"
   },
   "devDependencies": {
     "@getpaseo/plugin": "0.17.5",

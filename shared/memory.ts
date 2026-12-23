@@ -151,6 +151,22 @@ export const memorySnapshot = z.object({
 });
 export type MemorySnapshot = z.infer<typeof memorySnapshot>;
 
+/**
+ * Why a workspace has no project memory. `no-project`: Paseo says it belongs to no project.
+ * `workspace-missing`: Paseo doesn't list it for the plugin, which is also what Paseo 0.22 does with
+ * a workspace that has no project. `project-missing`: its project can't be matched to a key.
+ */
+export const unavailableReason = z.enum(["no-project", "workspace-missing", "project-missing"]);
+export type UnavailableReason = z.infer<typeof unavailableReason>;
+
+/**
+ * What the panel gets for a workspace: its memory, or why there is none. That is an answer and not
+ * an error, so the panel replaces the notes it had instead of keeping them under an error line.
+ * The memory itself has the same fields as before, so older rows and tests read it unchanged.
+ */
+export const memoryState = z.union([memorySnapshot, z.object({ unavailable: unavailableReason })]);
+export type MemoryState = z.infer<typeof memoryState>;
+
 /** Why an entry is in the block. The panel has a label for each. */
 export const blockReason = z.enum([
   /** Recent status, in full. */
@@ -229,13 +245,20 @@ export const previewRpc = defineRpc({
 export const getMemoryRpc = defineRpc({
   name: "memory.get",
   input: z.object({ workspaceId }),
-  output: memorySnapshot,
+  output: memoryState,
 });
+
+/**
+ * The key of the project whose notes the client showed when the user made a change. The server
+ * refuses the change when the workspace's project has another key by then. Older clients send none.
+ */
+const seenProjectKey = z.string().min(1).max(4096).optional();
 
 export const updateMemoryRpc = defineRpc({
   name: "memory.update-memory",
   input: z.object({
     workspaceId,
+    projectKey: seenProjectKey,
     id: memoryId,
     title: z.string().min(1).max(MEMORY_TITLE_MAX),
     description: z.string().min(1).max(MEMORY_DESCRIPTION_MAX),
@@ -251,6 +274,7 @@ export const updateDecisionRpc = defineRpc({
   name: "memory.update-decision",
   input: z.object({
     workspaceId,
+    projectKey: seenProjectKey,
     id: decisionId,
     title: z.string().min(1).max(DECISION_TITLE_MAX),
     why: z.string().max(DECISION_WHY_MAX).nullable(),
@@ -262,19 +286,19 @@ export const updateDecisionRpc = defineRpc({
 
 export const deleteEntryRpc = defineRpc({
   name: "memory.delete",
-  input: z.object({ workspaceId, kind: entryKind, id: z.string() }),
+  input: z.object({ workspaceId, projectKey: seenProjectKey, kind: entryKind, id: z.string() }),
   output: z.object({ deleted: z.boolean(), undoSaved: z.boolean().optional() }),
 });
 
 export const stillTrueRpc = defineRpc({
   name: "memory.still-true",
-  input: z.object({ workspaceId, id: memoryId }),
+  input: z.object({ workspaceId, projectKey: seenProjectKey, id: memoryId }),
   output: z.object({ entry: memoryEntry, undoSaved: z.boolean().optional() }),
 });
 
 export const undoChangeRpc = defineRpc({
   name: "memory.undo",
-  input: z.object({ workspaceId, changeId }),
+  input: z.object({ workspaceId, projectKey: seenProjectKey, changeId }),
   output: z.object({ undone: z.boolean(), message: z.string(), undoSaved: z.boolean().optional() }),
 });
 

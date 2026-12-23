@@ -3,6 +3,7 @@ import { ScrollView } from "@getpaseo/plugin/client/ui";
 import { useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { type SavePolicy, memorySettings } from "../shared/settings";
+import { canShowGroupsIcon } from "./host";
 
 const POLICIES: readonly { value: SavePolicy; label: string; hint: string }[] = [
   {
@@ -86,7 +87,7 @@ export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
     if (savePolicy !== policy) void settings.save({ ...settings.values, savePolicy }, settings.revision);
   };
   const switchRow = (
-    key: "backgroundAgents" | "autoRefresh" | "turnOffClaudeMemory" | "turnOffCodexMemory",
+    key: "backgroundAgents" | "autoRefresh" | "turnOffClaudeMemory" | "turnOffCodexMemory" | "groupsShortcut",
     label: string,
     hint?: string,
     accessibilityLabel = label,
@@ -200,7 +201,8 @@ export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
       <View style={styles.section}>
         <Text accessibilityRole="header" style={styles.heading}>Disable provider-native memory</Text>
         <Text style={styles.hint}>
-          Turn on a switch to disable that provider’s own memory in future sessions that use this plugin.
+          Turn on a switch to disable that provider’s own memory in future sessions. This also applies in workspaces
+          where this plugin has no memory for agents, such as one without a project.
         </Text>
         <View style={styles.panel}>
           <View style={styles.entry}>
@@ -212,6 +214,22 @@ export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
           </View>
         </View>
       </View>
+
+      {/* Only where the app has icons in the sidebar footer (Paseo 0.22.2 and newer). */}
+      {canShowGroupsIcon() ? (
+        <View style={styles.section}>
+          <Text accessibilityRole="header" style={styles.heading}>Sidebar</Text>
+          <View style={styles.panel}>
+            <View style={styles.entry}>
+              {switchRow(
+                "groupsShortcut",
+                "Show Groups in the sidebar",
+                "Adds an icon at the bottom of the sidebar that opens the Groups settings. Groups are also in the Command Center: Open memory groups.",
+              )}
+            </View>
+          </View>
+        </View>
+      ) : null}
     </ScrollView>
   );
 }

@@ -2,7 +2,7 @@ import type { PaseoApi } from "@getpaseo/client";
 import type { PluginLaunchWrap, PluginServerContext, PluginSessionOpenRequest } from "@getpaseo/plugin/server";
 import { INJECT_BUDGET_BYTES, WORKSPACE_ID_PATTERN } from "../shared/memory";
 import type { SavePolicy } from "../shared/settings";
-import { listProjects, resolveProject } from "./project";
+import { NoProjectError, listProjects, resolveProject } from "./project";
 import type { MemoryDoc } from "./format";
 import { buildGroupSection } from "./group-block";
 import { GROUP_LOAD_MS, groupHashOf, loadGroup, readGroupsInTime, type GroupLoad } from "./group-load";
@@ -12,8 +12,8 @@ import { buildBlock, type Block } from "./prompt";
 import { MemoryRefusal, loadDoc, type ProjectRef } from "./store";
 import { makeReadTool, removeMemoryTool, saveToolFor } from "./tools";
 import { contentHash, forgetAgent, getsPrompt, recordInjection } from "./refresh";
-import { cwdAllowed, hookEnabledFor } from "./rollout";
-import { readHookSettings, type MemorySettingsHandle } from "./settings";
+import { cwdAllowed, hookEnabledFor, hookEnabledWithoutProject } from "./rollout";
+import { readHookSettings, type HookSettings, type MemorySettingsHandle } from "./settings";
 import { countNewChat, countUntil } from "./usage";
 
 /** The open waits on this hook (30 s limit), so lookups get a tighter budget. */
@@ -135,6 +135,62 @@ function updateMembersLater(paseo: PaseoApi, stopped: AbortSignal): void {
   });
 }
 
+/** The project got another key while its notes were loading. */
+const MOVED = Symbol("moved");
+
+/**
+ * The request with the provider's own memory turned off where the settings say so. The same
+ * request when there is nothing to turn off.
+ */
+function withNativeMemoryOff(request: PluginSessionOpenRequest, hookSettings: HookSettings): PluginSessionOpenRequest {
+  const provider = request.provider.split("/")[0];
+  const disableClaude = provider === "claude" && hookSettings.turnOffClaudeMemory;
+  const disableCodex = provider === "codex" && hookSettings.turnOffCodexMemory;
+  if (!disableClaude && !disableCodex) return request;
+  return {
+    ...request,
+    env: disableClaude ? { ...request.env, [CLAUDE_MEMORY_ENV]: "1" } : request.env,
+    ...(disableCodex ? { wrap: CODEX_MEMORY_WRAP } : {}),
+  };
+}
+
+/**
+ * For a session in a workspace without project memory: no block and no tools, but the native
+ * memory switches still apply. The user turned that memory off for sessions in Paseo, and a
+ * workspace without a project is one more place where an agent would use it. Undefined when
+ * nothing changes.
+ */
+async function withoutProject(
+  request: PluginSessionOpenRequest,
+  settings: MemorySettingsHandle,
+): Promise<PluginSessionOpenRequest | undefined> {
+  // A rollout by project key is for those projects only.
+  if (!hookEnabledWithoutProject()) return undefined;
+  const hookSettings = await readHookSettings(settings);
+  if (request.background && !hookSettings.backgroundAgents) return undefined;
+  const changed = withNativeMemoryOff(request, hookSettings);
+  return changed === request ? undefined : changed;
+}
+
+/** Workspaces already logged as having no project, so the log gets one line each and not one per open. */
+const loggedWithoutProject = new Set<string>();
+
+/**
+ * A workspace without a project gets no block and no tools. That's expected, so it isn't logged as
+ * an error. A project Paseo can't match right now is, every time: its agents miss memory they have.
+ */
+function logNoProject(workspaceId: string, error: NoProjectError): void {
+  if (error.reason === "project-missing") {
+    console.error(`[project-memory] session hook skipped: ${error.detail}`);
+    return;
+  }
+  if (loggedWithoutProject.has(workspaceId)) return;
+  // Workspaces without a project come and go, so don't keep their ids forever.
+  if (loggedWithoutProject.size >= 500) loggedWithoutProject.clear();
+  loggedWithoutProject.add(workspaceId);
+  console.log(`[project-memory] no memory for agents here: ${error.detail}`);
+}
+
 /** Counts a chat that starts with the group's list. Hidden agents aren't chats. */
 function countIfNew(request: PluginSessionOpenRequest, load: GroupLoad, prompt: SessionPrompt): void {
   if (load.status !== "ready" || request.reason !== "create" || request.background || !getsPrompt(request.provider)) return;
@@ -148,7 +204,9 @@ function countIfNew(request: PluginSessionOpenRequest, load: GroupLoad, prompt: 
 
 /**
  * Gives interactive workspace agents the project memory block and tools, hidden (background)
- * agents included unless the backgroundAgents setting is off.
+ * agents included unless the backgroundAgents setting is off. Agents in a workspace without a
+ * project get neither. For them the hook only turns off the provider's own memory, when the
+ * settings say so.
  * A throw here would fail the agent open, so any error just skips this plugin's additions.
  */
 export function registerSessionHook(server: PluginServerContext, settings: MemorySettingsHandle): () => void {
@@ -157,15 +215,15 @@ export function registerSessionHook(server: PluginServerContext, settings: Memor
   const stopped = unload.signal;
   countUntil(stopped);
   const remove = server.addHook("agent.open.before", async ({ request }, { paseo }) => {
+    const started = Date.now();
     try {
       // History opens never run a turn. Background (hidden) agents are handled below, by setting.
       if (request.purpose !== "interactive") return;
       const workspaceId = request.workspaceId;
       if (!workspaceId || !WORKSPACE_ID_PATTERN.test(workspaceId)) return;
       if (!cwdAllowed(request.cwd)) return;
-      const groupDeadline = Date.now() + HOOK_TIMEOUT_MS - GROUP_MARGIN_MS;
-      const additions = (async () => {
-        const project = await resolveProject(paseo, workspaceId, LOOKUP_TIMEOUT_MS);
+      const groupDeadline = started + HOOK_TIMEOUT_MS - GROUP_MARGIN_MS;
+      const load = async (project: ProjectRef) => {
         if (!hookEnabledFor(project.key)) return undefined;
         const [doc, hookSettings] = await Promise.all([
           // A folder too big to load still gets the tools and a short note why it's empty.
@@ -177,10 +235,26 @@ export function registerSessionHook(server: PluginServerContext, settings: Memor
         // The save tool's description carries the policy, so it's picked per session open.
         const tools = [readTool, saveToolFor(savePolicy), removeMemoryTool];
         // Only after the project's own files are read, so slow group files can't hold those up.
-        const group = await loadGroup(paseo, project, Math.min(GROUP_LOAD_MS, groupDeadline - Date.now()));
+        let keyNow: string | null = project.key;
+        const limitMs = Math.min(GROUP_LOAD_MS, groupDeadline - Date.now());
+        const group = await loadGroup(paseo, project, limitMs, (key) => void (keyNow = key));
+        // Paseo just answered without the project, so `doc` isn't this project's any more. Asking
+        // again would only cost time.
+        if (keyNow === null) {
+          throw new NoProjectError("project-missing", `Paseo doesn't list project ${project.projectId} any more`);
+        }
+        // Or with another key (the git remote changed, for one).
+        if (keyNow !== project.key) return MOVED;
         logGroupProblem(project, group);
         const prompt = sessionPrompt(doc, group, savePolicy, new Date());
         return { project, hash: doc instanceof MemoryRefusal ? null : contentHash(doc), group, hookSettings, tools, prompt };
+      };
+      const additions = (async () => {
+        const first = await load(await resolveProject(paseo, workspaceId, LOOKUP_TIMEOUT_MS));
+        if (first !== MOVED) return first;
+        // The answer that had the new key is what resolveProject uses now, so this costs no request.
+        const again = await load(await resolveProject(paseo, workspaceId, LOOKUP_TIMEOUT_MS));
+        return again === MOVED ? undefined : again;
       })();
       const result = await inTime(additions, HOOK_TIMEOUT_MS);
       if (result === undefined) {
@@ -196,20 +270,28 @@ export function registerSessionHook(server: PluginServerContext, settings: Memor
       if (!stopped.aborted) countIfNew(request, result.group, result.prompt);
       // When the group's files or Paseo hang, asking again right away would only add to it.
       if (!("hangs" in result.group)) updateMembersLater(paseo, stopped);
-      const provider = request.provider.split("/")[0];
-      const disableClaude = provider === "claude" && result.hookSettings.turnOffClaudeMemory;
-      const disableCodex = provider === "codex" && result.hookSettings.turnOffCodexMemory;
       return {
-        ...request,
-        env: disableClaude ? { ...request.env, [CLAUDE_MEMORY_ENV]: "1" } : request.env,
-        ...(disableCodex ? { wrap: CODEX_MEMORY_WRAP } : {}),
+        ...withNativeMemoryOff(request, result.hookSettings),
         tools: [...request.tools, ...result.tools],
         appendSystemPrompt: [...(request.appendSystemPrompt ?? []), ...result.prompt.parts],
       };
     } catch (error) {
       forgetAgent(request.agentId);
-      console.error("[project-memory] session hook skipped", error);
-      return;
+      if (!(error instanceof NoProjectError) || !error.confirmed || !request.workspaceId) {
+        // The lookup itself failed, so it isn't known what this workspace is. Change nothing.
+        console.error("[project-memory] session hook skipped", error);
+        return;
+      }
+      logNoProject(request.workspaceId, error);
+      // Within the time the whole hook has. Too late means the session opens as it is.
+      const left = started + HOOK_TIMEOUT_MS - Date.now();
+      if (left <= 0) return;
+      try {
+        return await inTime(withoutProject(request, settings), left);
+      } catch (failure) {
+        console.error("[project-memory] session hook skipped", failure);
+        return;
+      }
     }
   });
   return () => {

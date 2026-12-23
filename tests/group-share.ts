@@ -5,6 +5,7 @@ import { checkDataRoot, root } from "./env";
 
 const store = await import(root + "/server/store.ts");
 const groups = await import(root + "/server/groups.ts");
+const projectLookup = await import(root + "/server/project.ts");
 const render = await import(root + "/server/group-render.ts");
 const handlers = await import(root + "/server/handlers.ts");
 const contribute = (await import(root + "/index.server.ts")).default;
@@ -460,6 +461,79 @@ await store.saveDecision(source, agent, { title: "Own decision" });
   writeFileSync(groups.GROUPS_FILE, text);
 }
 
+// A newer project list comes in while a save waits for the lock. A clone of a member is new in
+// it, and would see the note without having been in the list the user confirmed.
+{
+  const print = await fingerprint();
+  const before = files();
+  let release = () => {};
+  const held = store.withGroupsLock(() => new Promise<void>((resolve) => { release = resolve; }));
+  const waiting = save(note("For two projects"), { fingerprint: print });
+  await wait(50);
+  const clone = entry("p_clone", blog.projectKey, "blog copy");
+  list = [shop, blog, docs, clone];
+  await projectLookup.listProjects(paseo);
+  release();
+  await held;
+  const result: any = await waiting;
+  assert.equal(result.status, "audience-changed", "the user has to confirm the new list of projects");
+  assert.deepEqual(result.audience.projects.find((row: any) => row.name === "blog").rootPaths, ["/work/p_blog", "/work/p_clone"]);
+  assert.deepEqual(files(), before);
+
+  // The same wait, and the project that acts has another key in the newer list.
+  const held2 = store.withGroupsLock(() => new Promise<void>((resolve) => { release = resolve; }));
+  const waiting2 = save(note("From the old key"), { fingerprint: (result.audience.fingerprint as string) });
+  await wait(50);
+  list = [{ ...shop, projectKey: "remote:example.com/example/elsewhere" }, blog, docs, clone];
+  await projectLookup.listProjects(paseo);
+  release();
+  await held2;
+  assert.deepEqual(await waiting2, { status: "left" });
+  assert.deepEqual(files(), before);
+  list = [shop, blog, docs];
+  await projectLookup.listProjects(paseo);
+}
+
+// A new group and a new member get the keys of the newest list, also when that list came in while
+// the change waited for the lock.
+{
+  const text = readFileSync(groups.GROUPS_FILE, "utf8");
+  const one = entry("p_one", "host:srv_example:/work/one", "one");
+  const two = entry("p_two", "host:srv_example:/work/two", "two");
+  const storedKeys = (id: string) =>
+    JSON.parse(readFileSync(groups.GROUPS_FILE, "utf8")).groups.find((item: any) => item.id === id).members.map((member: any) => member.projectKey);
+  const whileLocked = async (change: () => Promise<any>, newer: any[]) => {
+    let release = () => {};
+    const held = store.withGroupsLock(() => new Promise<void>((resolve) => { release = resolve; }));
+    const waiting = change();
+    await wait(50);
+    list = newer;
+    await projectLookup.listProjects(paseo);
+    release();
+    await held;
+    return waiting;
+  };
+  list = [shop, blog, docs, one, two];
+  const movedOne = { ...one, projectKey: "host:srv_example:/work/one-moved" };
+  const created = await whileLocked(
+    () => call(rpcs.createGroupRpc, { id: "late-sites", name: "Late sites", about: "", projectIds: ["p_one"] }),
+    [shop, blog, docs, movedOne, two],
+  );
+  assert.equal(created.status, "saved");
+  assert.deepEqual(storedKeys("late-sites"), [movedOne.projectKey]);
+  const movedTwo = { ...two, projectKey: "host:srv_example:/work/two-moved" };
+  const revision = (await card("late-sites")).revision;
+  const edited = await whileLocked(
+    () => call(rpcs.editGroupRpc, { id: "late-sites", name: "Late sites", about: "", revision, projectIds: ["p_one", "p_two"] }),
+    [shop, blog, docs, movedOne, movedTwo],
+  );
+  assert.equal(edited.status, "saved");
+  assert.deepEqual(storedKeys("late-sites"), [movedOne.projectKey, movedTwo.projectKey]);
+  writeFileSync(groups.GROUPS_FILE, text);
+  list = [shop, blog, docs];
+  await projectLookup.listProjects(paseo);
+}
+
 // The key changes, then a project goes missing and is connected to another one.
 {
   list = [{ ...shop, projectKey: "remote:example.com/example/moved" }, blog, docs];
@@ -477,6 +551,22 @@ await store.saveDecision(source, agent, { title: "Own decision" });
   assert.equal((await connect({ to: ["p_docs"] })).status, "refused");
   assert.equal((await connect({ to: ["p_nope"] })).status, "refused");
   assert.equal((await connect({ id: "gone-sites" })).status, "changed");
+  // The missing project comes back while the change waits for the lock. It isn't replaced then.
+  {
+    const text = readFileSync(groups.GROUPS_FILE, "utf8");
+    let release = () => {};
+    const held = store.withGroupsLock(() => new Promise<void>((resolve) => { release = resolve; }));
+    const waiting = connect();
+    await wait(50);
+    list = [{ ...shop, projectKey: "remote:example.com/example/moved" }, blog, docs, reborn];
+    await projectLookup.listProjects(paseo);
+    release();
+    await held;
+    assert.equal((await waiting).status, "changed");
+    assert.equal(readFileSync(groups.GROUPS_FILE, "utf8"), text);
+    list = [blog, docs, reborn];
+    await projectLookup.listProjects(paseo);
+  }
   assert.deepEqual(await connect(), { status: "saved", id: "example-sites" });
   assert.equal((await connect()).status, "changed");
   assert.deepEqual((await card()).members.map((row: any) => `${row.name} ${row.status}`), ["blog active", "new shop active"]);

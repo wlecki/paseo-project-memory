@@ -1,7 +1,8 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { ChangeRow } from "./client/change-row";
 import { GroupsScreen } from "./client/groups-screen";
-import { GROUPS_SCREEN_ID, PANEL_ID, keepClient } from "./client/host";
+import { GroupsShortcut } from "./client/groups-shortcut";
+import { GROUPS_SCREEN_ID, PANEL_ID, addCommands, keepClient, showGroupsIconWhenSet } from "./client/host";
 import { MemoryPanel } from "./client/memory-panel";
 import { SettingsScreen } from "./client/settings-screen";
 import { TIMELINE_KIND, TIMELINE_VERSION, timelineRowData } from "./shared/memory";
@@ -14,15 +15,7 @@ export default function contribute(client: PluginClientContext) {
     locations: ["workspace", "explorer"],
     Component: MemoryPanel,
   });
-  client.addCommandCenterItem({
-    id: "open-project-memory",
-    title: "Open memory",
-    icon: "BookMarked",
-    context: "workspace",
-    onSelect({ openPanel }) {
-      openPanel(PANEL_ID);
-    },
-  });
+  addCommands(client);
   client.addSettingsScreen({
     id: "settings",
     title: "General",
@@ -41,5 +34,10 @@ export default function contribute(client: PluginClientContext) {
     schema: timelineRowData,
     Component: ChangeRow,
   });
-  return keepClient(client);
+  const forget = keepClient(client);
+  const stopIcon = showGroupsIconWhenSet(client, GroupsShortcut);
+  return () => {
+    stopIcon();
+    forget();
+  };
 }
