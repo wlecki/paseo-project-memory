@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.1 (2026-12-31)
+
+- On Paseo 0.23, **Disable provider-native memory** now works for named Claude Code and Codex accounts, even in workspaces without a project. Both switches stay off by default.
+- **What agents see**, group chat counts and optional idle refresh now recognize named Claude Code, Codex and Pi accounts. Refresh skips a chat if its account or provider has changed.
+- If Paseo can't identify a named account's provider, the plugin leaves native memory alone and skips idle refresh. Project notes and tools still work as before.
+
 ## 2.1.0 (2026-12-23)
 
 - Workspaces without a project (Paseo 0.22 and newer) are handled. They get no memory: agents there get no block and no tools, and the Memory panel says why instead of showing an error. Before, two such workspaces on a host without project keys could have ended up with one shared folder. Nothing like that was seen in real data.

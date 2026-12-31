@@ -15,7 +15,7 @@ ok(defaults.groupsShortcut === false && saved.groupsShortcut === false, "the sid
 
 const ENV = "CLAUDE_CODE_DISABLE_AUTO_MEMORY";
 const paseo: any = {
-  workspaces: { ref: () => ({ refresh: async () => ({ projectId: "p1", projectDisplayName: "Shop", projectCustomName: null, projectRootPath: "/work/shop" }) }) },
+  workspaces: { ref: (id: string) => ({ refresh: async () => id === "ws_alone" ? null : ({ projectId: "p1", projectDisplayName: "Shop", projectCustomName: null, projectRootPath: "/work/shop" }) }) },
   projects: { list: async () => ({ projects: [{ projectId: "p1", projectKey: "remote:example.com/acme/shop" }] }) },
 };
 
@@ -70,7 +70,59 @@ ok(r === undefined, "Codex history opens are unchanged");
 r = await open("codex", { ...codexOnly, backgroundAgents: false }, { background: true });
 ok(r === undefined, "excluded Codex background agents are unchanged");
 
-for (const provider of ["codex", "codex/gpt-5.4"]) {
+const both = { turnOffClaudeMemory: true, turnOffCodexMemory: true };
+const alone = { workspaceId: "ws_alone" };
+r = await open("codex-work", both);
+ok(!r.wrap && !r.env[ENV] && r.tools.length === 3, "no provider API: no guess from the name");
+
+let calls = 0;
+const account = { provider: "work", extends: "claude", launchWrap: true };
+const snapshot = async () => {
+  calls++;
+  return { entries: [
+    account,
+    { provider: "codex-work", extends: "codex", launchWrap: true, status: "loading" },
+    { provider: "claude-work", extends: "claude" },
+    { provider: "claude-acp", source: "custom", launchWrap: true },
+    { provider: "codex-other", extends: "copilot", launchWrap: true },
+    { provider: "no-wrap", extends: "codex", launchWrap: false },
+    { provider: "disabled", extends: "codex", enabled: false, launchWrap: true },
+  ] };
+};
+paseo.providers = { snapshot };
+for (const id of ["codex", "claude/model", "pi", "copilot", "opencode", "omp"]) await open(id, both);
+await open("work", both, { purpose: "history" });
+await open("work", { ...both, backgroundAgents: false }, { background: true });
+await open("work", {}, alone);
+ok(calls === 0, "built-ins, excluded opens and no-project opens with both switches off skip the catalog");
+
+const capabilities = { tools: true, appendSystemPrompt: true, disabledTools: [], mcpServers: true };
+r = await open("work/model", both, { capabilities });
+ok(r.provider === "work/model" && r.capabilities === capabilities && r.env[ENV] === "1" && !r.wrap, "named Claude keeps its identity and capabilities");
+ok(r.env.KEEP === "yes" && r.tools.length === 3 && r.appendSystemPrompt.length === 1, "named Claude keeps the project block and existing environment");
+account.extends = "codex";
+r = await open("work/model", both, { reason: "resume" });
+ok(r.provider === "work/model" && r.wrap && !r.env[ENV], "a reassigned ID uses the new base on resume");
+for (const id of ["claude-acp", "codex-other", "codex-unknown", "no-wrap", "disabled"]) {
+  const result = await open(id, both);
+  ok(!result.wrap && !result.env[ENV] && result.tools.length === 3, id + " gets no native changes");
+}
+for (const [id, settings] of [["claude-work", codexOnly], ["codex-work", { turnOffClaudeMemory: true }]] as const) {
+  const result = await open(id, settings);
+  ok(!result.wrap && !result.env[ENV] && result.tools.length === 3, id + " respects its own switch");
+  ok(await open(id, settings, alone) === undefined, id + " without a project and switch off");
+  const outside = await open(id, both, alone);
+  ok(outside.provider === id && !outside.tools.length && !outside.appendSystemPrompt, id + " without a project gets no memory");
+  ok(id === "codex-work" ? outside.wrap && !outside.env[ENV] : outside.env[ENV] === "1" && !outside.wrap, id + " native switch still applies");
+}
+for (const unavailable of [async () => { throw new Error("offline"); }, async () => new Promise(() => {})]) {
+  paseo.providers.snapshot = unavailable;
+  const started = performance.now();
+  r = await open("work", both);
+  ok(performance.now() - started < 1500 && !r.wrap && !r.env[ENV] && r.tools.length === 3 && r.appendSystemPrompt.length === 1, "catalog failure skips only native changes");
+}
+paseo.providers.snapshot = snapshot;
+for (const provider of ["codex", "codex/gpt-5.4", "codex-work/model"]) {
   const result = await open(provider, { turnOffCodexMemory: true, turnOffClaudeMemory: true });
   ok(result.tools.length === 3 && !result.env[ENV] && result.env.KEEP === "yes", "Codex keeps tools and environment");
   for (const args of [["app-server"], ["app-server", "--enable", "goals"], ["mcp", "a b", "$HOME"]]) {

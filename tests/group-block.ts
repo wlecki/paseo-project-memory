@@ -301,6 +301,10 @@ for (const extra of [{ reason: "refresh" }, { reason: "resume" }, { reason: "imp
 await open("hugeName");
 await open("blog");
 assert.deepEqual(counted, ["example-sites"]);
+paseo.providers = { snapshot: async () => ({ entries: [{ provider: "writer", extends: "pi" }] }) };
+await open("shop", { provider: "writer" });
+await open("shop", { provider: "pi-unknown" });
+assert.deepEqual(counted, ["example-sites", "example-sites"], "only the named Pi account counts");
 countFails = true;
 assert.deepEqual(await parts("shop"), [alone.shop, text]);
 countFails = false;

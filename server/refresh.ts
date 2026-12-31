@@ -3,6 +3,7 @@ import type { PaseoAgent, PaseoApi } from "@getpaseo/client";
 import type { PluginServerContext, PluginSessionOpenRequest } from "@getpaseo/plugin/server";
 import type { OpenSession, SessionState } from "../shared/memory";
 import type { MemorySettingsHandle } from "./settings";
+import { memoryProvider, providerId, type MemoryProvider } from "./providers";
 import { NoProjectError, resolveProject } from "./project";
 import { groupHashOf, hasGroups, loadGroup, readGroupsInTime } from "./group-load";
 import { matchGroup, onGroupsChange } from "./groups";
@@ -26,17 +27,6 @@ export function setGroupSettleForTests(ms: number): void {
 /** At most one reload per agent in this window, so a failing open can't loop. */
 const MIN_RELOAD_GAP_MS = 60_000;
 
-/**
- * Providers that apply the appended block and resume cleanly after a reload. ACP providers get
- * no system instructions, so a reload would only restart them.
- */
-const REFRESHABLE_PROVIDERS = new Set(["claude", "codex", "pi"]);
-
-/** True when the provider is known to apply the appended block. */
-export function getsPrompt(provider: string): boolean {
-  return REFRESHABLE_PROVIDERS.has(provider.split("/")[0]);
-}
-
 /** What a session was opened with. Two hashes, so an agent's own save never touches the group's. */
 export interface SessionHashes {
   project: string;
@@ -48,6 +38,7 @@ interface Session {
   workspaceId: string;
   project: ProjectRef;
   provider: string;
+  base: MemoryProvider["base"] | undefined;
   hashes: SessionHashes;
   /**
    * False when the running session may still have an earlier block. After a plugin restart, newer
@@ -87,12 +78,13 @@ export function recordInjection(
   projectHash: string,
   reason: PluginSessionOpenRequest["reason"] = "create",
   groupHash = "none",
+  base?: MemoryProvider["base"],
 ): void {
   api = paseo;
   const hashes = { project: projectHash, group: groupHash };
   const previous = sessions.get(agentId);
   const hashCertain = reason !== "refresh" || (previous?.hashCertain === true && sameHashes(previous.hashes, hashes));
-  sessions.set(agentId, { workspaceId, project, provider, hashes, hashCertain, isChild: previous?.isChild ?? null });
+  sessions.set(agentId, { workspaceId, project, provider, base, hashes, hashCertain, isChild: previous?.isChild ?? null });
 }
 
 export function forgetAgent(agentId: string): void {
@@ -146,11 +138,13 @@ async function liveAgents(paseo: PaseoApi): Promise<PaseoAgent[]> {
   return agents.filter((agent) => agent.status !== "closed" && !agent.archivedAt && !agent.background && !agent.internal);
 }
 
-function stateOf(agent: PaseoAgent, hashes: SessionHashes | null): SessionState {
+async function stateOf(paseo: PaseoApi, agent: PaseoAgent, hashes: SessionHashes | null): Promise<SessionState> {
   if (!cwdAllowed(agent.cwd)) return "unknown";
-  if (!getsPrompt(agent.provider)) return "tools-only";
+  const provider = await memoryProvider(paseo, agent.provider);
+  if (!provider) return "tools-only";
   const session = sessions.get(agent.id);
-  if (!session?.hashCertain || hashes === null) return "unknown";
+  if (!session?.hashCertain || session.base !== provider.base || hashes === null) return "unknown";
+  if (providerId(session.provider) !== providerId(agent.provider)) return "unknown";
   return sameHashes(session.hashes, hashes) ? "current" : "outdated";
 }
 
@@ -177,9 +171,10 @@ export async function openSessions(
       if (found?.key === project.key) inProject.add(workspaceId);
     }),
   );
-  return agents
-    .filter((agent) => agent.workspaceId && inProject.has(agent.workspaceId))
-    .map((agent) => ({ agentId: agent.id, title: agent.title, provider: agent.provider, state: stateOf(agent, hashes) }));
+  const here = agents.filter((agent) => agent.workspaceId && inProject.has(agent.workspaceId));
+  return Promise.all(here.map(async (agent) => ({
+    agentId: agent.id, title: agent.title, provider: agent.provider, state: await stateOf(paseo, agent, hashes),
+  })));
 }
 
 /** Daemon items that outlive sessions; a reopen doesn't touch them. */
@@ -202,23 +197,24 @@ async function countBackgroundWork(handle: AgentHandle): Promise<number | null> 
 type AgentHandle = ReturnType<PaseoApi["agents"]["ref"]>;
 
 /** Why the agent's own state doesn't allow a reopen right now, or null when it does. */
-async function turnReason(handle: AgentHandle): Promise<string | null> {
+async function turnReason(handle: AgentHandle, provider: string): Promise<string | null> {
   const snapshot = (await handle.refresh())?.agent;
   if (!snapshot || snapshot.archivedAt) return "gone";
+  if (snapshot.provider && providerId(snapshot.provider) !== providerId(provider)) return "provider changed";
   if (snapshot.status !== "idle" || snapshot.activeTurn) return "busy";
   if (snapshot.pendingPermissions.length) return "waiting for permission";
   return null;
 }
 
 /** Why this agent can't be reopened right now, or null when it's safe as far as we can tell. */
-async function busyReason(handle: AgentHandle): Promise<string | null> {
-  const reason = await turnReason(handle);
+async function busyReason(handle: AgentHandle, provider: string): Promise<string | null> {
+  const reason = await turnReason(handle, provider);
   if (reason) return reason;
   const background = await countBackgroundWork(handle);
   if (background === null) return "background work unknown";
   if (background > 0) return "background work running";
   // A turn can have started during that call, and a reload would interrupt it.
-  return turnReason(handle);
+  return turnReason(handle, provider);
 }
 
 /**
@@ -234,7 +230,7 @@ async function groupChanged(paseo: PaseoApi, session: Session): Promise<boolean>
 async function refreshIfStale(paseo: PaseoApi, agentId: string, stopped: AbortSignal): Promise<void> {
   const session = sessions.get(agentId);
   if (stopped.aborted || !session || session.isChild !== false) return;
-  if (!getsPrompt(session.provider)) return;
+  if (!session.base) return;
   if (!(await autoRefreshEnabled())) return;
   // Its key can be another one since it opened, and so can its group. Without groups that doesn't
   // matter, so Paseo isn't asked then.
@@ -248,8 +244,10 @@ async function refreshIfStale(paseo: PaseoApi, agentId: string, stopped: AbortSi
     schedule(paseo, agentId, stopped, MIN_RELOAD_GAP_MS - sinceLast + SETTLE_MS);
     return;
   }
+  // Check a named account again only when a reload is due.
+  if ((await memoryProvider(paseo, session.provider))?.base !== session.base) return;
   const handle = paseo.agents.ref(agentId);
-  const reason = await busyReason(handle);
+  const reason = await busyReason(handle, session.provider);
   // It was closed or opened again meanwhile, or the plugin was unloaded. Don't wait for anything
   // between this and the reload.
   if (stopped.aborted || sessions.get(agentId) !== session) return;

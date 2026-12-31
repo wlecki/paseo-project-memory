@@ -24,9 +24,9 @@ Groups are in Settings → Agent Memory → Groups and in the Command Center (**
 
 - Needs Paseo 0.17.5 or newer, and Codex 0.121 or newer for Codex agents.
 - Memory is kept per project. Workspaces without a project have none.
-- Two optional switches turn off Claude Code's and Codex's own memory for new sessions in Paseo. Both are off by default. They also apply in workspaces where this plugin has no memory.
+- Two optional switches turn off Claude Code's and Codex's own memory for new sessions in Paseo. Both are off by default. They also apply to named accounts on Paseo 0.23 and in workspaces without a project.
 - Memory goes to the agent's model provider.
 - Some agents, like GitHub Copilot, only get the tools. They see no memory until they call the read tool.
-- An open session keeps its old prompt until it starts again, unless you turn on refresh.
+- An open session keeps its old prompt until it starts again. Optional idle refresh also works with named Claude Code, Codex and Pi accounts. If Paseo can't identify the account's provider, the plugin skips refresh and leaves native memory alone.
 - Groups aren't a wall: an agent that can read files on your computer can read every group.
 - Saves that look like they contain a secret are refused, but the check knows common formats only. It can't spot client names.

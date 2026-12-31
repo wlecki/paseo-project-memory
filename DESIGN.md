@@ -471,6 +471,14 @@ While one check for a group waits, more changes in its folder start no other.
 Agents that ignore added system instructions (ACP providers) only get the tools. That's why the
 read tool returns the usage text too.
 
+### Named accounts
+
+On Paseo 0.23, `server/providers.ts` reads the base provider from `extends` in Paseo's provider
+snapshot. The session keeps its account ID. Built-in providers need no lookup. Concurrent lookups
+share one request, and the plugin drops the result after use because Paseo can reuse an account ID.
+If the lookup fails or takes over 300 ms, the plugin skips native memory switches and idle refresh
+for that session. Project notes and tools still follow the usual workspace rules.
+
 ### Native memory switches
 
 They apply the next time Paseo opens a session that uses this plugin. Existing native memories, global
@@ -497,9 +505,9 @@ when `backgroundAgents` is off. These cases leave the provider's memory on:
   so it can't be on the list. A limit by `cwdPrefixes` alone works as for other sessions.
 
 The Codex switch needs `/bin/sh` on the daemon machine and a Codex provider that supports launch
-wrappers (`launchWrap: true` in Paseo). Paseo allows one wrapper per session. If the provider doesn't
-support it or another plugin sets a different one, the session doesn't open. With the switch on,
-that includes Codex sessions in workspaces without a project.
+wrappers (`launchWrap: true` in Paseo). For a named Codex account, the plugin skips the wrapper if
+the snapshot doesn't confirm support. Paseo allows one wrapper per session. If two plugins set
+different wrappers, the session won't open, even in a workspace without a project.
 
 For a clean start, create a new Codex thread. A resumed one can still have native memories in its
 history. A later Codex process with memory on can still process threads that were eligible before the
@@ -819,8 +827,11 @@ checks, or after the plugin unloads. Each agent is reopened at most once a minut
 one at a time. An agent's own write only moves the project hash, so it doesn't make its block stale
 unless something else changed too.
 
+Before reopening a named account's chat, the plugin checks that the account still uses the same
+provider. It skips the reload if the account changed, disappeared or now uses another provider.
+
 With groups, a check looks the project up again, since its key and group can be different from when
-the session opened. Without groups it asks Paseo nothing extra.
+the session opened. Without groups it skips that project lookup.
 
 The project hash covers the project name, every memory's id, type, title and description, status
 bodies and their `updated`, whether other memories have a body, and the id, title, why, date and

@@ -37,7 +37,8 @@ Needs Paseo 0.17.5 or newer. Codex agents need Codex 0.121 or newer.
 - Notes are Markdown files in `~/.paseo/plugin-data/project-memory/` on the daemon's machine (`PASEO_HOME` replaces `~/.paseo`). You can edit them by hand.
 - Memory goes to the agent's model provider, in the prompt and in tool results.
 - Some agents, like GitHub Copilot, only get the tools. They see no memory until they call `project_memory_read`.
-- An open session keeps its old prompt until it starts again, unless you turn on refresh in the settings.
+- On Paseo 0.23, named Claude Code, Codex and Pi accounts share the same project notes. Under **Disable provider-native memory**, the Claude Code and Codex switches apply to named accounts too, even in workspaces without a project. Both are off by default.
+- An open session keeps its old prompt until it starts again. If you enable **Refresh idle agents when memory changes**, the plugin checks the account and provider before reopening a chat. If Paseo can't identify the provider, the plugin skips refresh and leaves native memory alone.
 - Groups aren't a wall: an agent that can read files on your computer can read every group.
 - Saves that look like a password or token are refused, but the check knows common formats only.
 - Memory is kept per project. A workspace without a project has none, and the panel says so.

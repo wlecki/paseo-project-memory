@@ -11,7 +11,8 @@ import { updateMembers } from "./groups";
 import { buildBlock, type Block } from "./prompt";
 import { MemoryRefusal, loadDoc, type ProjectRef } from "./store";
 import { makeReadTool, removeMemoryTool, saveToolFor } from "./tools";
-import { contentHash, forgetAgent, getsPrompt, recordInjection } from "./refresh";
+import { memoryProvider, type MemoryProvider } from "./providers";
+import { contentHash, forgetAgent, recordInjection } from "./refresh";
 import { cwdAllowed, hookEnabledFor, hookEnabledWithoutProject } from "./rollout";
 import { readHookSettings, type HookSettings, type MemorySettingsHandle } from "./settings";
 import { countNewChat, countUntil } from "./usage";
@@ -142,10 +143,13 @@ const MOVED = Symbol("moved");
  * The request with the provider's own memory turned off where the settings say so. The same
  * request when there is nothing to turn off.
  */
-function withNativeMemoryOff(request: PluginSessionOpenRequest, hookSettings: HookSettings): PluginSessionOpenRequest {
-  const provider = request.provider.split("/")[0];
-  const disableClaude = provider === "claude" && hookSettings.turnOffClaudeMemory;
-  const disableCodex = provider === "codex" && hookSettings.turnOffCodexMemory;
+function withNativeMemoryOff(
+  request: PluginSessionOpenRequest,
+  hookSettings: HookSettings,
+  provider: MemoryProvider | undefined,
+): PluginSessionOpenRequest {
+  const disableClaude = provider?.base === "claude" && hookSettings.turnOffClaudeMemory;
+  const disableCodex = provider?.base === "codex" && provider.launchWrap && hookSettings.turnOffCodexMemory;
   if (!disableClaude && !disableCodex) return request;
   return {
     ...request,
@@ -161,6 +165,7 @@ function withNativeMemoryOff(request: PluginSessionOpenRequest, hookSettings: Ho
  * nothing changes.
  */
 async function withoutProject(
+  paseo: PaseoApi,
   request: PluginSessionOpenRequest,
   settings: MemorySettingsHandle,
 ): Promise<PluginSessionOpenRequest | undefined> {
@@ -168,7 +173,8 @@ async function withoutProject(
   if (!hookEnabledWithoutProject()) return undefined;
   const hookSettings = await readHookSettings(settings);
   if (request.background && !hookSettings.backgroundAgents) return undefined;
-  const changed = withNativeMemoryOff(request, hookSettings);
+  if (!hookSettings.turnOffClaudeMemory && !hookSettings.turnOffCodexMemory) return undefined;
+  const changed = withNativeMemoryOff(request, hookSettings, await memoryProvider(paseo, request.provider));
   return changed === request ? undefined : changed;
 }
 
@@ -193,7 +199,7 @@ function logNoProject(workspaceId: string, error: NoProjectError): void {
 
 /** Counts a chat that starts with the group's list. Hidden agents aren't chats. */
 function countIfNew(request: PluginSessionOpenRequest, load: GroupLoad, prompt: SessionPrompt): void {
-  if (load.status !== "ready" || request.reason !== "create" || request.background || !getsPrompt(request.provider)) return;
+  if (load.status !== "ready" || request.reason !== "create" || request.background) return;
   if (!prompt.entries.some((entry) => entry.reason === "shared")) return;
   try {
     countNewChat(load.group.id);
@@ -237,7 +243,10 @@ export function registerSessionHook(server: PluginServerContext, settings: Memor
         // Only after the project's own files are read, so slow group files can't hold those up.
         let keyNow: string | null = project.key;
         const limitMs = Math.min(GROUP_LOAD_MS, groupDeadline - Date.now());
-        const group = await loadGroup(paseo, project, limitMs, (key) => void (keyNow = key));
+        const [group, provider] = await Promise.all([
+          loadGroup(paseo, project, limitMs, (key) => void (keyNow = key)),
+          memoryProvider(paseo, request.provider),
+        ]);
         // Paseo just answered without the project, so `doc` isn't this project's any more. Asking
         // again would only cost time.
         if (keyNow === null) {
@@ -247,7 +256,7 @@ export function registerSessionHook(server: PluginServerContext, settings: Memor
         if (keyNow !== project.key) return MOVED;
         logGroupProblem(project, group);
         const prompt = sessionPrompt(doc, group, savePolicy, new Date());
-        return { project, hash: doc instanceof MemoryRefusal ? null : contentHash(doc), group, hookSettings, tools, prompt };
+        return { project, hash: doc instanceof MemoryRefusal ? null : contentHash(doc), group, hookSettings, tools, prompt, provider };
       };
       const additions = (async () => {
         const first = await load(await resolveProject(paseo, workspaceId, LOOKUP_TIMEOUT_MS));
@@ -265,13 +274,15 @@ export function registerSessionHook(server: PluginServerContext, settings: Memor
       if (result.hash === null || request.background) forgetAgent(request.agentId);
       else if (!stopped.aborted) {
         const groupHash = groupHashOf(result.group);
-        recordInjection(paseo, request.agentId, workspaceId, result.project, request.provider, result.hash, request.reason, groupHash);
+        recordInjection(
+          paseo, request.agentId, workspaceId, result.project, request.provider, result.hash, request.reason, groupHash, result.provider?.base,
+        );
       }
-      if (!stopped.aborted) countIfNew(request, result.group, result.prompt);
+      if (!stopped.aborted && result.provider) countIfNew(request, result.group, result.prompt);
       // When the group's files or Paseo hang, asking again right away would only add to it.
       if (!("hangs" in result.group)) updateMembersLater(paseo, stopped);
       return {
-        ...withNativeMemoryOff(request, result.hookSettings),
+        ...withNativeMemoryOff(request, result.hookSettings, result.provider),
         tools: [...request.tools, ...result.tools],
         appendSystemPrompt: [...(request.appendSystemPrompt ?? []), ...result.prompt.parts],
       };
@@ -287,7 +298,7 @@ export function registerSessionHook(server: PluginServerContext, settings: Memor
       const left = started + HOOK_TIMEOUT_MS - Date.now();
       if (left <= 0) return;
       try {
-        return await inTime(withoutProject(request, settings), left);
+        return await inTime(withoutProject(paseo, request, settings), left);
       } catch (failure) {
         console.error("[project-memory] session hook skipped", failure);
         return;

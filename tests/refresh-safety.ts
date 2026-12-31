@@ -42,10 +42,10 @@ const plugin = () => {
   const server: any = { addHook: (name: string, hook: any) => { hooks[name] = hook; return () => {}; } };
   const settings: any = { read: async () => ({ status: "ready", revision: "1", values: { autoRefresh: true, savePolicy: "careful" } }) };
   const stops = [refresh.registerIdleRefresh(server, settings), registerSessionHook(server, settings)];
-  const start = async (id: string, project: string): Promise<string[]> => {
-    const request = { agentId: id, workspaceId: `ws_${project}`, provider: "claude", cwd: `/work/${project}`, reason: "create", purpose: "interactive", background: false, tools: [], env: {} };
+  const start = async (id: string, project: string, provider = "claude"): Promise<string[]> => {
+    const request = { agentId: id, workspaceId: `ws_${project}`, provider, cwd: `/work/${project}`, reason: "create", purpose: "interactive", background: false, tools: [], env: {} };
     const open = async () => (await hooks["agent.open.before"]({ request }, { paseo }))?.appendSystemPrompt ?? [];
-    agents[id] = { state: { ...idle }, open };
+    agents[id] = { state: { ...idle, provider }, open };
     const parts = await open();
     await turnEnd(id);
     return parts;
@@ -88,6 +88,37 @@ await step("5: without groups, a check asks Paseo for no project list", async ()
   Date.now = now;
   assert.equal(listCalls, asked);
   refresh.forgetAgent("alone");
+});
+
+await step("named accounts keep their IDs and only reload under the same base", async () => {
+  const bases: Record<string, string> = { writer: "pi", work: "claude", other: "codex", changed: "codex", moved: "claude" };
+  const ids = [...Object.keys(bases), "codex-acp"];
+  let snapshots = 0;
+  paseo.providers = { snapshot: async () => {
+    snapshots++;
+    return { entries: Object.entries(bases).map(([provider, base]) => ({ provider, extends: base, launchWrap: true })) };
+  } };
+  paseo.agents.list = async () => ({
+    entries: ids.map((id) => ({ agent: { id, provider: id, workspaceId: "ws_plain", cwd: "/work/plain", status: "idle" } })),
+    pageInfo: { hasMore: false },
+  });
+  for (const id of ids) await current.start(id, "plain", id + "/model");
+  const project = { key: "k-plain", name: "plain" };
+  const hashes = { project: refresh.sessionHash("writer"), group: "none" };
+  snapshots = 0;
+  const sessions = await refresh.openSessions(paseo, project, hashes);
+  assert.equal(snapshots, 1, "one snapshot for the whole list");
+  assert.deepEqual(sessions.map((s: any) => [s.provider, s.state]), ids.map((id) => [id, id === "codex-acp" ? "tools-only" : "current"]));
+  await sleep(CHECKED);
+  assert.equal(snapshots, 1, "turn ends with unchanged memory skip the catalog");
+
+  bases.changed = "pi";
+  agents.moved.state.provider = "work";
+  const before = reloads.length;
+  await saveIn("plain", "Updated memory");
+  await sleep(CHECKED);
+  assert.deepEqual(reloads.slice(before).sort(), ["other", "work", "writer"]);
+  for (const id of ids) refresh.forgetAgent(id);
 });
 
 const projects = () => list.map((entry) => ({ projectId: entry.projectId, key: entry.projectKey, name: entry.projectDisplayName, rootPath: entry.projectRootPath }));
