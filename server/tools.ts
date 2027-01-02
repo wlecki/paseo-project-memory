@@ -205,7 +205,7 @@ export function makeReadTool(settings: MemorySettingsHandle | null) {
           checkProject();
           return answer;
         }
-        // Agents without the block (ACP providers) get the save policy here.
+        // Agents without the prompt block get the save policy here.
         const policy = isPlainRead(input) && settings ? await readSavePolicy(settings) : "careful";
         const group = readsGroup(input) ? await loadGroupToRead(context.paseo, project) : null;
         checkProject();

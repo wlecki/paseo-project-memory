@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.2.1 (2027-01-02)
+
+- **What agents see** and group usage counts now recognize new Antigravity chats, including named accounts. Idle refresh skips Antigravity because resumed chats can keep their original prompt.
+- The listing and cover describe shared memory without implying that only three providers can use it.
+
 ## 2.2.0 (2027-01-02)
 
 - A full prompt no longer blocks saves, edits or undo. The plugin fits the session text into 12 KB and keeps the full entries available through `project_memory_read`.

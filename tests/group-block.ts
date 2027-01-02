@@ -357,6 +357,12 @@ paseo.providers = { snapshot: async () => ({ entries: [{ provider: "writer", ext
 await open("shop", { provider: "writer" });
 await open("shop", { provider: "pi-unknown" });
 assert.deepEqual(counted, ["example-sites", "example-sites"], "only the named Pi account counts");
+counted.length = 0;
+await open("shop", { provider: "antigravity/model", capabilities: { appendSystemPrompt: true } });
+await open("shop", { provider: "custom", capabilities: { appendSystemPrompt: true } });
+await open("shop", { provider: "antigravity", reason: "resume" });
+await open("shop", { provider: "antigravity", capabilities: { appendSystemPrompt: false } });
+assert.deepEqual(counted, ["example-sites"], "only a new Antigravity chat with prompt support counts");
 countFails = true;
 assert.deepEqual(await parts("shop"), [alone.shop, text]);
 countFails = false;

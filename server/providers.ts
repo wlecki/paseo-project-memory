@@ -1,13 +1,19 @@
 import type { PaseoApi } from "@getpaseo/client";
 
-// Only these providers apply the block and resume cleanly after a reload.
+// Each provider here accepts the prompt in new chats. Antigravity can keep the original on resume.
+const promptOnResume = { claude: true, codex: true, pi: true, antigravity: false } as const;
+
 export interface MemoryProvider {
-  base: "claude" | "codex" | "pi";
+  base: keyof typeof promptOnResume;
   launchWrap: boolean;
 }
 
-function supported(id: unknown): id is MemoryProvider["base"] {
-  return id === "claude" || id === "codex" || id === "pi";
+export function canRefreshPrompt(id: MemoryProvider["base"] | undefined): boolean {
+  return id !== undefined && promptOnResume[id];
+}
+
+function knownProvider(id: unknown): id is MemoryProvider["base"] {
+  return typeof id === "string" && Object.hasOwn(promptOnResume, id);
 }
 
 type Instances = Map<string, MemoryProvider>;
@@ -26,7 +32,7 @@ async function readInstances(paseo: PaseoApi): Promise<Instances> {
     const found: Instances = new Map();
     for (const entry of snapshot?.entries ?? []) {
       // Older SDKs and custom ACP providers have no extends field.
-      if (entry.enabled === false || !("extends" in entry) || !supported(entry.extends)) continue;
+      if (entry.enabled === false || !("extends" in entry) || !knownProvider(entry.extends)) continue;
       found.set(entry.provider, { base: entry.extends, launchWrap: entry.launchWrap === true });
     }
     return found;
@@ -52,7 +58,7 @@ export function providerId(provider: string): string {
 
 export async function memoryProvider(paseo: PaseoApi, provider: string): Promise<MemoryProvider | undefined> {
   const id = providerId(provider);
-  if (supported(id)) return { base: id, launchWrap: true };
+  if (knownProvider(id)) return { base: id, launchWrap: id !== "antigravity" };
   if (id === "copilot" || id === "opencode" || id === "omp") return undefined;
   return (await instances(paseo)).get(id);
 }

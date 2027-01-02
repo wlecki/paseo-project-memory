@@ -134,6 +134,12 @@ for (const policy of policies) {
   const agent = (id: string, workspaceId: string, extra: any = {}) => ({ id, workspaceId, title: `Chat ${id}`, provider: "claude", cwd: "/work/shop", status: "idle", ...extra });
   const states = async () => Object.fromEntries((await plugin.preview("shop_a")).sessions.map((s: any) => [s.agentId, s.state]));
 
+  agents = [agent("agy", "shop_a", { provider: "antigravity" })];
+  const openAgy = (reason: string) => plugin.open("agy", "shop_a", { provider: "antigravity/model", reason });
+  await openAgy("create");
+  ok((await states()).agy === "current", "a new Antigravity chat gets the project prompt");
+  await openAgy("refresh");
+  ok((await states()).agy === "current", "an unchanged hook refresh keeps the known Antigravity prompt");
   await plugin.open("old", "shop_a");
   await plugin.open("writer", "shop_b");
   await plugin.open("tools", "shop_a", { provider: "copilot" });
@@ -141,6 +147,13 @@ for (const policy of policies) {
   await plugin.open("hidden", "shop_a", { background: true });
   const before = refresh.sessionHash("writer");
   await store.saveMemory(project, user, { title: "Second note", description: "two", type: "gotcha" });
+  ok((await states()).agy === "outdated", "an Antigravity chat can have an older prompt");
+  for (const reason of ["resume", "import", "refresh"]) {
+    await openAgy(reason);
+    ok((await states()).agy === "unknown", reason + " can't confirm the prompt in an existing Antigravity chat");
+  }
+  await plugin.open("agy", "shop_a", { provider: "antigravity", capabilities: { appendSystemPrompt: false } });
+  ok((await states()).agy === "unknown", "a host that skips the prompt can't confirm the version");
   refresh.markFresh("writer", before, await refresh.currentHash(project));
   await plugin.open("new", "clone_a", { provider: "codex/some-model" });
   agents = [
@@ -155,9 +168,13 @@ for (const policy of policies) {
   ok(listCalls.every((options) => !options.includeBackground && !options.filter.includeBackground && !options.filter.includeArchived), "background agents are never asked for");
 
   // Paseo may rerun the hook for a live session after a plugin restart, without reopening it.
-  agents = [agent("old", "shop_a"), agent("new", "shop_a"), agent("before-plugin", "shop_a")];
-  for (const { id } of agents) await plugin.open(id, "shop_a", { reason: "refresh" });
-  ok(same(await states(), { old: "unknown", new: "current", "before-plugin": "unknown" }), "refresh: only known when the session had this memory already");
+  agents = [
+    agent("old", "shop_a"), agent("new", "clone_a", { provider: "codex" }), agent("before-plugin", "shop_a"),
+    agent("writer", "shop_b", { provider: "antigravity" }),
+  ];
+  for (const { id, provider, workspaceId } of agents) await plugin.open(id, workspaceId, { provider, reason: "refresh" });
+  ok(same(await states(), { old: "unknown", new: "current", "before-plugin": "unknown", writer: "unknown" }),
+    "refresh: only known when the same provider already had this memory");
   await plugin.open("old", "shop_a", { reason: "resume" });
   ok((await states()).old === "current", "a resumed session is known again");
   plugin.close("new");

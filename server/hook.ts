@@ -219,15 +219,19 @@ export function registerSessionHook(server: PluginServerContext, settings: Memor
         forgetAgent(request.agentId);
         return;
       }
+      // Older hosts omit capabilities. A positive flag alone doesn't tell us whether the
+      // provider applies the prompt, but a negative one rules it out.
+      const { capabilities } = request as PluginSessionOpenRequest & { capabilities?: { appendSystemPrompt?: boolean } };
+      const promptBase = capabilities?.appendSystemPrompt === false ? undefined : result.provider?.base;
       // Hidden agents aren't tracked for idle refresh, so a refresh never reopens an agent you can't see.
       if (result.hash === null || request.background) forgetAgent(request.agentId);
       else if (!stopped.aborted) {
         const groupHash = groupHashOf(result.group);
         recordInjection(
-          paseo, request.agentId, workspaceId, result.project, request.provider, result.hash, request.reason, groupHash, result.provider?.base,
+          paseo, request.agentId, workspaceId, result.project, request.provider, result.hash, request.reason, groupHash, promptBase,
         );
       }
-      if (!stopped.aborted && result.provider) countIfNew(request, result.group, result.prompt);
+      if (!stopped.aborted && promptBase) countIfNew(request, result.group, result.prompt);
       // When the group's files or Paseo hang, asking again right away would only add to it.
       if (!("hangs" in result.group)) updateMembersLater(paseo, stopped);
       return {

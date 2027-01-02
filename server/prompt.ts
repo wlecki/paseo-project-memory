@@ -138,10 +138,7 @@ export function savePolicyText(policy: SavePolicy): string {
   ].join(" ");
 }
 
-/**
- * The full usage text, at the end of a plain project_memory_read. Agents without the block (ACP
- * providers) only get this.
- */
+/** A plain project_memory_read includes these instructions for agents without the prompt block. */
 export function usage(policy: SavePolicy): string {
   return ["How to use it:", OVERRIDE, RULES, SECRETS, savePolicyText(policy), "Subagents can only read."].join(" ");
 }

@@ -445,8 +445,10 @@ cleaned, the user gets its path.
 
 ### Usage count
 
-`usage.json` in the group's folder counts new chats that got the list (visible Claude, Codex and Pi
-chats), entries opened by id and entries found by a search. It has no project, agent or search text.
+`usage.json` in the group's folder counts new chats that got the list, entries opened by id and
+entries found by a search. Only visible chats with a known prompt provider count. The plugin
+skips the count if Paseo says it won't pass on the prompt or no shared entries fit.
+The file has no project, agent or search text.
 Counts are written after 5 s, and a failed write is only logged. A low number doesn't prove that
 nobody uses the notes: an agent can act on the prompt line without opening the entry.
 
@@ -495,8 +497,9 @@ and cooldowns of idle refresh. Background reads of `groups.json` (the member upd
 the check after a change in a group's folder) wait their turn like the hook's and give up after 2 s.
 While one check for a group waits, more changes in its folder start no other.
 
-Agents that ignore added system instructions (ACP providers) only get the tools. That's why the
-read tool returns the usage text too.
+Support for extra instructions varies even among ACP providers. A new Antigravity chat gets the
+prompt. Providers that skip it can still use the tools. That's why the read tool returns the
+usage text too.
 
 ### Named accounts
 
@@ -837,8 +840,8 @@ General and Groups (`client/groups-screen.tsx`).
 
 ## Refresh open agents
 
-Setting `autoRefresh`, off by default (`server/refresh.ts`). Without it, agents get changes at
-their next session start, and the read tool returns the current memory.
+Setting `autoRefresh`, off by default (`server/refresh.ts`). New chats get the latest prompt.
+The read tool returns the current memory even if a chat still has an older prompt.
 
 The hook records two content hashes for visible sessions, one for the project and one for its group,
 even when idle refresh is off.
@@ -846,16 +849,20 @@ even when idle refresh is off.
 agents. After a daemon restart, Paseo can still list a chat with its last saved status.
 
 - A working directory outside the rollout gives `unknown`.
-- Providers other than Claude, Codex and Pi get `tools-only`. This is a provider check. The plugin
-  can't tell whether the agent actually read the memory.
-- For Claude, Codex and Pi, `current` means that both hashes match, `outdated` that one
-  doesn't.
-  A missing session record, unavailable current hash or false `hashCertain` gives `unknown`.
+- `server/providers.ts` lists the providers checked for prompt support in new chats. Others get
+  `tools-only` in the preview. The hook still offers them the prompt and tools. Paseo can pass a
+  provider the prompt without knowing whether it will use it.
+- For known providers, `current` means that both hashes match and `outdated` that one doesn't.
+  A missing session record, unavailable hash or uncertain prompt version gives `unknown`.
+- Antigravity gets the prompt in new chats. A resumed or imported chat can keep its original
+  instructions, so its prompt version is `unknown`. The plugin never reopens it for idle refresh.
+  See [Paseo's change to Antigravity resume](https://github.com/getpaseo/paseo/pull/15689).
 
 A plugin or daemon restart clears the in-memory records. Paseo can run the open hook with reason
 `refresh` without reopening the session. That call keeps `hashCertain` true only if the previous
-hashes were certain and both hashes match the new ones. Other open reasons set it to true, as does a
-successful reload by the plugin's idle refresh.
+hashes were certain, both still match and the account and provider are unchanged. A new chat
+starts with a known prompt version. On resume or import, the plugin only trusts the new hashes
+for providers that accept updated instructions on resume.
 
 With idle refresh on, the plugin checks for changes after a plugin write (3 s later), a hand edit of
 a project's `.md` file (15 s later) or a turn end (3 s later). Group changes, by the plugin or by
@@ -904,7 +911,7 @@ says both.
 - Change log: the last 50 changes. Older ones can't be undone.
 - Memory goes to the agent's provider in the system prompt and in tool results.
 - Agents that ignore added system instructions only get the tools.
-- Running agents see changes at their next session start, unless refresh is on.
+- A resumed chat can keep its old prompt. Start a new chat or use the read tool for the latest notes.
 - Open folder doesn't work on Windows daemons.
 - For a project without git, the key includes the path, so moving the folder starts a new memory.
 - A workspace without a project has no memory.
@@ -939,8 +946,10 @@ For 2.1.0, they passed against SDK 0.17.5, 0.22.3 and 0.22.4. These automated ch
 fake Paseo API. The plugin checks for optional APIs at run time, including the workspace layout
 (0.19.0), workspaces without a project (0.22.0) and the icon in the sidebar footer (0.22.2).
 
-The documented check with four providers was version 1.2.0 on Paseo 0.18.1, with one top-level
-agent each:
+On Paseo 0.23.3, a new Antigravity chat (`agy` 1.6.7) received the project index and read a note
+with `project_memory_read`. This was a subagent, so the check covered reads only.
+
+Earlier tests used plugin version 1.2.0 on Paseo 0.18.1, with one top-level agent per provider.
 
 - Claude Code 2.1.332, Codex 0.172.0 and Pi 1.7.0 got the memory in the prompt. They could save and
   remove.

@@ -91,8 +91,8 @@ await step("5: without groups, a check asks Paseo for no project list", async ()
 });
 
 await step("named accounts keep their IDs and only reload under the same base", async () => {
-  const bases: Record<string, string> = { writer: "pi", work: "claude", other: "codex", changed: "codex", moved: "claude" };
-  const ids = [...Object.keys(bases), "codex-acp"];
+  const bases: Record<string, string> = { writer: "pi", work: "claude", other: "codex", changed: "codex", moved: "claude", personal: "antigravity" };
+  const ids = [...Object.keys(bases), "antigravity", "codex-acp"];
   let snapshots = 0;
   paseo.providers = { snapshot: async () => {
     snapshots++;
@@ -117,7 +117,7 @@ await step("named accounts keep their IDs and only reload under the same base", 
   const before = reloads.length;
   await saveIn("plain", "Updated memory");
   await sleep(CHECKED);
-  assert.deepEqual(reloads.slice(before).sort(), ["other", "work", "writer"]);
+  assert.deepEqual(reloads.slice(before).sort(), ["other", "work", "writer"], "skip Antigravity, including named accounts");
   for (const id of ids) refresh.forgetAgent(id);
 });
 

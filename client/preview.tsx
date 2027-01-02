@@ -157,7 +157,7 @@ function OpenSessions({ styles, own, sessions }: Omit<Shared, "theme"> & { sessi
       ))}
       <Text style={own.text}>Background agents aren't listed.</Text>
       {sessions?.some((session) => session.state === "unknown") ? (
-        <Text style={own.text}>After a plugin restart, the version is unknown until the session is reopened.</Text>
+        <Text style={own.text}>After a restart or when resuming a chat, the plugin may not know which prompt the agent has.</Text>
       ) : null}
     </>
   );
@@ -172,7 +172,7 @@ function PreviewContent({ theme, styles, own, preview }: Shared & { preview: Mem
     <ScrollView contentContainerStyle={styles.content}>
       {preview.prompt.length > 0 ? (
         <>
-          <Text style={styles.notice}>A new session in this workspace gets the following text.</Text>
+          <Text style={styles.notice}>The plugin adds this text to the prompt for new chats in this workspace.</Text>
           {preview.budget ? <Text style={own.text}>{compactionText(preview.budget)}</Text> : null}
           <TextBox {...shared} text={preview.prompt.join("\n\n")} />
           <EntrySizes {...shared} preview={preview} />

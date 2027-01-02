@@ -90,13 +90,16 @@ const snapshot = async () => {
   ] };
 };
 paseo.providers = { snapshot };
-for (const id of ["codex", "claude/model", "pi", "copilot", "opencode", "omp"]) await open(id, both);
+for (const id of ["codex", "claude/model", "pi", "antigravity/model", "copilot", "opencode", "omp"]) await open(id, both);
 await open("work", both, { purpose: "history" });
 await open("work", { ...both, backgroundAgents: false }, { background: true });
 await open("work", {}, alone);
 ok(calls === 0, "built-ins, excluded opens and no-project opens with both switches off skip the catalog");
 
 const capabilities = { tools: true, appendSystemPrompt: true, disabledTools: [], mcpServers: true };
+r = await open("antigravity/model", both, { capabilities, appendSystemPrompt: ["Earlier instructions"] });
+ok(!r.wrap && !r.env[ENV] && r.tools.length === 3, "Antigravity gets the tools and no native memory changes");
+ok(r.appendSystemPrompt[0] === "Earlier instructions" && r.appendSystemPrompt[1].includes("# Project memory"), "Antigravity keeps earlier instructions and gets the index");
 r = await open("work/model", both, { capabilities });
 ok(r.provider === "work/model" && r.capabilities === capabilities && r.env[ENV] === "1" && !r.wrap, "named Claude keeps its identity and capabilities");
 ok(r.env.KEEP === "yes" && r.tools.length === 3 && r.appendSystemPrompt.length === 1, "named Claude keeps the project block and existing environment");

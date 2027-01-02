@@ -183,11 +183,11 @@ export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
             {showDetails ? (
               <View style={styles.section}>
                 <Text style={styles.hint}>
-                  With refresh off, agents get updates at the next session start. The read tool always returns the latest memory.
+                  Start a new chat to get the latest prompt. The read tool always returns the latest memory.
                 </Text>
                 <Text style={styles.hint}>
-                  With refresh on, Paseo reopens idle chats a few seconds after a change. It skips background agents,
-                  subagents, agents with reported background work and providers that ignore added instructions.
+                  With refresh on, Paseo reopens idle chats only if the provider accepts updated instructions on resume.
+                  It skips background agents, subagents and agents with reported background work.
                 </Text>
                 <Text style={styles.hint}>
                   The first turn after reopening can cost more on long chats because the prompt cache is empty.

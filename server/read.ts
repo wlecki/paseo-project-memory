@@ -119,7 +119,7 @@ export function readText(doc: MemoryDoc, input: ReadFilter, policy: SavePolicy, 
   sections.push(...shared);
   sections.push("\nPass `id` to read a memory's body or a decision's details.");
   if (isPlainRead(input)) {
-    // Agents without the block (ACP providers) get the save policy here, and the rules for group entries.
+    // Agents without the prompt block get the save policy and group rules here.
     sections.push("", usage(policy));
     if (shared.length && group?.doc && !emptyGroup(group, input)) sections.push("", GROUP_RULES);
   }

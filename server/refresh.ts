@@ -3,7 +3,7 @@ import type { PaseoAgent, PaseoApi } from "@getpaseo/client";
 import type { PluginServerContext, PluginSessionOpenRequest } from "@getpaseo/plugin/server";
 import type { OpenSession, SessionState } from "../shared/memory";
 import type { MemorySettingsHandle } from "./settings";
-import { memoryProvider, providerId, type MemoryProvider } from "./providers";
+import { canRefreshPrompt, memoryProvider, providerId, type MemoryProvider } from "./providers";
 import { NoProjectError, resolveProject } from "./project";
 import { groupHashOf, hasGroups, loadGroup, readGroupsInTime } from "./group-load";
 import { matchGroup, onGroupsChange } from "./groups";
@@ -41,9 +41,8 @@ interface Session {
   base: MemoryProvider["base"] | undefined;
   hashes: SessionHashes;
   /**
-   * False when the running session may still have an earlier block. After a plugin restart, newer
-   * Paseo versions run the open hook again for live sessions without reopening them. The request
-   * looks the same as a real reopen.
+   * A provider can keep the original prompt on resume. Paseo can also run the hook again after
+   * a plugin restart without reopening the session.
    */
   hashCertain: boolean;
   /** Set from the first turn end; subagents are never reloaded. */
@@ -83,7 +82,10 @@ export function recordInjection(
   api = paseo;
   const hashes = { project: projectHash, group: groupHash };
   const previous = sessions.get(agentId);
-  const hashCertain = reason !== "refresh" || (previous?.hashCertain === true && sameHashes(previous.hashes, hashes));
+  const hashCertain = reason === "refresh"
+    ? previous?.hashCertain === true && previous.base === base &&
+      providerId(previous.provider) === providerId(provider) && sameHashes(previous.hashes, hashes)
+    : reason === "create" || canRefreshPrompt(base);
   sessions.set(agentId, { workspaceId, project, provider, base, hashes, hashCertain, isChild: previous?.isChild ?? null });
 }
 
@@ -230,7 +232,7 @@ async function groupChanged(paseo: PaseoApi, session: Session): Promise<boolean>
 async function refreshIfStale(paseo: PaseoApi, agentId: string, stopped: AbortSignal): Promise<void> {
   const session = sessions.get(agentId);
   if (stopped.aborted || !session || session.isChild !== false) return;
-  if (!session.base) return;
+  if (!canRefreshPrompt(session.base)) return;
   if (!(await autoRefreshEnabled())) return;
   // Its key can be another one since it opened, and so can its group. Without groups that doesn't
   // matter, so Paseo isn't asked then.
@@ -261,7 +263,7 @@ async function refreshIfStale(paseo: PaseoApi, agentId: string, stopped: AbortSi
   // The open hook runs again and records the new block.
   await handle.reload();
   const reopened = sessions.get(agentId);
-  if (reopened) reopened.hashCertain = true;
+  if (reopened && reopened.base === session.base) reopened.hashCertain = true;
   console.log(`[project-memory] refreshed memory for agent ${agentId}`);
 }
 
