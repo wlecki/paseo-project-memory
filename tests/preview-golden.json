@@ -4,13 +4,13 @@
     "small": {"careful":[1075,"86020a42b22cb4a294a959eed496a6ce0ec5956f7160a28a15018af1d248bb78"],"liberal":[1014,"6d0f6be1a6bd234d2becc6ab0ce4c3356d3d0a0d9c3aa05ce6cf3e0535410e81"]},
     "statusFull": {"careful":[1399,"c8daa02216c2d1ef4ec8c71535d73da088d2be47f6b3efdafaa2f30ca7d14b15"],"liberal":[1338,"b8abed1b489555ac1d9ec8004425afdd4ace78ef7ddae33c783f709dfab7f889"]},
     "statusCut": {"careful":[2486,"6045fb591c2cf76f02153ecf5de499a883d35f73d58719b4296d8aaf3537ec09"],"liberal":[2425,"903e39d9defe063f61f7eacd6d0c72f28d5032fda2f699e1984733891bd0d1ff"]},
-    "manyDecisions": {"careful":[2276,"f67ac4beebba1f4863b8a8f1b6fd2110100d51d8e8b9fc21507bdd3ec2946c21"],"liberal":[2215,"c88e7ddd9cc6ef5a6a5d7f522b38611652f877fed5220f1c47a0cffcf63dba25"]},
-    "longTail": {"careful":[5008,"1ec79bbb791ceb6322c26705a8d7b1da266ed430b1fe17a48bfdef71ef851185"],"liberal":[4947,"5dd063eae791ee5cf2ef3dac4e0e9bd149e97458851c48864265c97cbf322fdb"]},
-    "whysDropped": {"careful":[12163,"f1cf80e8c55a5759c7e52aad40319dc89b045cbb271df28a2a586f2f5533c709"],"liberal":[12272,"5dc6e71bd81b00682e839aefb0c33cf5afe19ccde93e1f116a716445ae612b91"]},
-    "indexDropped": {"careful":[12257,"8dc1ad58866c81490b983593a1adcbf8b538b2c2e50643f66a503b6239b3fa6e"],"liberal":[12196,"44defda422bb8e55d4ba6a66971b5076eb16b7aa7813277e57c9b6348c476d9c"]},
+    "manyDecisions": {"careful":[2321,"7f1a3e9daa69a60585fdb440acbd9c7b4eb816b254c25e13e3c08b0cd78a4a55"],"liberal":[2260,"15f8ee1495841c2983c23c3e654db4274835f80758d93e93cb7d73bd8873f15d"]},
+    "longTail": {"careful":[5053,"ca3d68d3bc0d5cbcee1b22a07b72845ea120e437514439d29595b54966fbf0ee"],"liberal":[4992,"e18c216864d9dc537c3f206f66a181cac0906c2bc113d289f360178475155b1a"]},
+    "whysDropped": {"careful":[12244,"0160ea9b6ed2a602e28424980043014c118ed428a6da5049bee397c1e30c1ced"],"liberal":[12183,"162e4345dd03db243b7ff21ed4f68f9fed9a5b485ae77b4ade418731e36aafec"]},
+    "indexDropped": {"careful":[12279,"ccf5e537fc0b6684397002599e2beaf446a64f99b5d642447d00b705f6cf2dbb"],"liberal":[12218,"d4fcd516c1e46a0ede6370405a6b619f8c1562450be362abafbcbeb016ca33b5"]},
     "oldNotes": {"careful":[1093,"405ea503dfae76acc07ea3cdb37bee33a95c05876e942edca33a5542ee725c43"],"liberal":[1032,"14e5dde625adee688519179b1f92e9b1bf3ad88af8a31e208575a09379349dc5"]},
-    "hardCut": {"careful":[12288,"dc2a6dad6d8795c25ea85eca02bca11e9e11a74778c13f754d375196d4bbf849"],"liberal":[12288,"ff9a3f0221695fb46446e48d5617e0d01e3b3dee5fa99213b0ed6e4988ee1615"]},
-    "hugeName": {"careful":[12288,"844e9824e9aec11c31432173debee612325e6c7e8b5d9bfc98c3a3ffbe114f50"],"liberal":[12288,"844e9824e9aec11c31432173debee612325e6c7e8b5d9bfc98c3a3ffbe114f50"]}
+    "hardCut": {"careful":[11973,"98ad108faa09a80d5270f66f0c82103f0e59b6a53c9ca2cd98c2726d71c53c8f"],"liberal":[12229,"1549727e8febe84f8ed506ee470d77f52c6bb8b6023cd41695231f04fdd0a4cf"]},
+    "hugeName": {"careful":[1140,"e49071da17a64a83b869400f593e0679dc70fcdf7d80cffdfd1c0df1734c1740"],"liberal":[1079,"fa22f5e005aa3395ebdfe3274cf1d5f9edd5e0ce07437b6bd2da9fa84b04d773"]}
   },
   "read": {
     "empty": {"careful":[1824,"b80f1c943e8026fafc02dd337dda2d264691d0aec3fcdcf3de73fa725f97ccb2"],"liberal":[1596,"6be2bf4e0ed2c64c19213a46560d89e7d4463f273456e1b61e6c42a831a57dc1"]},

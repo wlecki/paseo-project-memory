@@ -630,7 +630,7 @@ export function EntryDialogs({ workspaceId, projectKey, theme, compact, dialogs,
           </View>
         </View>
         <View style={styles.field}>
-          <Text style={styles.strong}>Agents see this line in every session:</Text>
+          <Text style={styles.strong}>Agents see this line when it fits in the prompt.</Text>
           <View style={styles.box}>
             <Text style={styles.code} selectable>
               {line}

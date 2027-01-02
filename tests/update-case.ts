@@ -1,5 +1,5 @@
 // What a project with notes but no groups gets: prompts, tool answers, chat rows, panel data and the
-// files left behind. tests/update-1.5.0.json is the output of this file, run in a checkout of v1.5.0.
+// files left behind. The 1.5.0 baseline includes updated prompt fixtures and size reports.
 // tests/group-e2e.ts runs it here and compares.
 process.env.TZ = "UTC";
 const NOW = Date.parse("2026-12-20T12:00:00Z");

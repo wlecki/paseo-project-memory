@@ -103,7 +103,7 @@ const folderOf = (project: any) => {
   let block = prompt.buildInjection(doc, "careful", now);
   ok(count(block, "  why: ") === 15 && /- \[d16\] \S+: Choice [^\n]*\n  why: why 16\nOlder decisions, titles only \(read one for its why\):\n- \[d15\] /.test(block) && /- \[d1\] \S+: Choice [^\n]*\n/.test(block), "15 with why, the separator, then title-only lines down to the oldest");
   ok(!block.includes("older decisions not shown"), "no note when all fit");
-  ok(prompt.measureBlock(doc, now) === bytes(block), "measure counts the tail");
+  ok(prompt.buildBlock(doc, "careful", now).entries.length === 30, "the entries include the tail");
 
   // 40 decisions: 25 older ones, only 15 get a line.
   for (let i = 31; i <= 40; i++) await store.saveDecision(p, user, { title: `Choice ${uniq(i)}`, why: `why ${i}`, date: daysAgo(100 - i), force: true });
@@ -111,7 +111,7 @@ const folderOf = (project: any) => {
   block = prompt.buildInjection(doc, "careful", now);
   const tail = block.slice(block.indexOf(TAIL_HEADING)).split("\n").filter((l: string) => /^- \[d\d+\]/.test(l));
   ok(tail.length === 15 && tail[0].startsWith("- [d25] ") && block.includes("- 10 older decisions not shown."), `tail capped at 15 lines (${tail.length}), then the note`);
-  ok(prompt.measureBlock(doc, now) === bytes(block), "measure matches the block with the capped tail");
+  ok(prompt.buildBlock(doc, "careful", now).entries.length === 30, "entries include the capped tail");
 
   // Long titles: the tail stops at about 1.5 KB.
   const pl = { key: "test:tail-long", name: "tail long" };
@@ -126,7 +126,7 @@ const folderOf = (project: any) => {
   const tailLines = tailPart.split("\n").filter((l: string) => /^- \[d\d+\]/.test(l)).length;
   const hidden = /- (\d+) older decisions not shown\./.exec(bl);
   ok(tailLines > 0 && tailLines < 15 && bytes(tailPart) <= 1536 && !!hidden && Number(hidden[1]) === 135 - tailLines, `long titles: tail stops at the byte cap (${tailLines} lines, ${bytes(tailPart)} bytes)`);
-  ok(bytes(bl) <= BUDGET && prompt.measureBlock(dl, now) === bytes(bl), `long tail: measure is what agents load (${prompt.measureBlock(dl, now)})`);
+  ok(bytes(bl) <= BUDGET && prompt.buildBlock(dl, "careful", now).leftOut.length === 135 - tailLines, "long tail: count only the omitted titles");
   const saved = await store.saveMemory(pl, user, { title: "One more note", description: "small", type: "context" }).then(() => "ok", (e: any) => e.message);
   ok(saved === "ok", "tail doesn't make ordinary saves fail: " + saved);
   const ds = await store.saveDecision(pl, user, { title: "Another choice here", why: "short", force: true }).then(() => "ok", (e: any) => e.message);
@@ -137,13 +137,13 @@ const folderOf = (project: any) => {
   const fn = folderOf(pn);
   writeFileSync(fn + "/decisions.md", dec.join("\n"));
   let dn = await store.loadDoc(pn);
-  for (let i = 0; i < 200 && prompt.measureGrowth(dn, now) < BUDGET - 400; i++) {
+  for (let i = 0; i < 200 && bytes(prompt.buildInjection({ ...dn, decisions: dn.decisions.slice(0, 15) }, "careful", now)) < BUDGET - 400; i++) {
     memoryFile(fn, `near-${i}`, { title: `Near ${uniq(i)}`, description: "n".repeat(140), type: "context", updated: daysAgo(i) });
     dn = await store.loadDoc(pn);
   }
   const near = await store.saveMemory(pn, user, { title: "Small near note", description: "fits", type: "context" }).then(() => "ok", (e: any) => e.message);
   dn = await store.loadDoc(pn);
-  ok(near === "ok" && prompt.measureBlock(dn, now) <= BUDGET, "save near the budget passes, the tail gives way: " + near);
+  ok(near === "ok" && bytes(prompt.buildInjection(dn, "careful", now)) <= BUDGET, "save near the budget passes, the tail gives way: " + near);
 }
 
 // --- 5b. the (+ details) marker doesn't count as growth
@@ -153,14 +153,14 @@ const folderOf = (project: any) => {
   memoryFile(f, "plain-fact", { title: "Plain fact", description: "The proxy listens on 8080", type: "context", updated: daysAgo(1) });
   let doc = await store.loadDoc(p);
   // Hand edits push the block over budget.
-  for (let i = 0; i < 200 && prompt.measureBlock(doc, now) <= BUDGET + 100; i++) {
+  for (let i = 0; i < 200 && !prompt.buildBlock(doc, "careful", now).entries.some((e: any) => e.reason === "index-compact"); i++) {
     memoryFile(f, `over-${i}`, { title: `Over ${uniq(i)}`, description: "o".repeat(140), type: "gotcha", updated: daysAgo(2) });
     doc = await store.loadDoc(p);
   }
   const body = await store.saveMemory(p, user, { updates: "plain-fact", body: "Set in proxy.conf, line 12, next to the TLS settings." }).then(() => "ok", (e: any) => e.message);
   ok(body === "ok", "first body on a full block isn't refused for the marker: " + body);
   const longer = await store.saveMemory(p, user, { updates: "plain-fact", description: "The proxy listens on 8080, and on 8443 for TLS" }).then(() => "ok", (e: any) => e.message);
-  ok(/Memory is full/.test(longer), "a longer description on a full block is still refused");
+  ok(longer === "ok", "a longer description on a full block is saved");
 }
 
 // --- 5. trim order on a hand-edited folder over budget
@@ -172,7 +172,7 @@ const folderOf = (project: any) => {
   writeFileSync(f + "/decisions.md", dec.join("\n"));
   // Step 1: just over budget. The tail goes first, then whys from the oldest decision; the index stays.
   let doc = await store.loadDoc(p);
-  for (let i = 0; i < 200 && prompt.measureBlock(doc, now) <= BUDGET + 300; i++) {
+  for (let i = 0; i < 200 && !prompt.buildBlock(doc, "careful", now).entries.some((e: any) => e.reason === "decision-why-dropped"); i++) {
     memoryFile(f, `ctx-${i}`, { title: `Ctx ${uniq(i)}`, description: "c".repeat(140), type: "context", updated: daysAgo(10 + i) });
     doc = await store.loadDoc(p);
   }
@@ -180,19 +180,80 @@ const folderOf = (project: any) => {
   ok(bytes(block) <= BUDGET && !/^- \[d[1-5]\] /m.test(block) && block.includes("- 5 older decisions not shown."), "step 1: no title-only tail when over budget");
   ok(!block.includes("WHY6-") && block.includes("WHY20-") && !/more not shown; call/.test(block), "step 1: oldest whys dropped, index untouched");
 
-  // Step 2: far over budget. All whys go, then index lines oldest first across types.
+  // Step 2: compact descriptions before dropping whole lines.
   memoryFile(f, "ancient-context", { title: "Ancient context", description: "a".repeat(140), type: "context", updated: "2020-01-01" });
   for (let i = 0; i < 12; i++) memoryFile(f, `new-gotcha-${i}`, { title: `New gotcha ${uniq(i)}`, description: "g".repeat(140), type: "gotcha", updated: daysAgo(1) });
   doc = await store.loadDoc(p);
   block = prompt.buildInjection(doc, "careful", now);
-  const dropped = /- (\d+) more not shown; call project_memory_read for them\./.exec(block);
-  ok(bytes(block) <= BUDGET && !!dropped && !block.includes("[cut to fit"), `step 2: fits by dropping index lines (${dropped?.[1]})`);
-  ok(!block.includes("  why: "), "step 2: every why dropped before index lines");
-  ok(!block.includes("[ancient-context]") && Array.from({ length: 12 }, (_, i) => `[new-gotcha-${i}]`).every((id) => block.includes(id)), "step 2: the oldest context goes, the newest gotchas at the end stay");
-  const keptCtx = doc.memories.filter((m: any) => m.id.startsWith("ctx-") && block.includes(`[${m.id}]`)).map((m: any) => m.updated);
-  const goneCtx = doc.memories.filter((m: any) => m.id.startsWith("ctx-") && !block.includes(`[${m.id}]`)).map((m: any) => m.updated);
-  ok(goneCtx.length > 0 && keptCtx.length > 0 && goneCtx.every((d: string) => keptCtx.every((k: string) => d <= k)), "step 2: dropped lines are older than kept ones");
+  const compact = prompt.buildBlock(doc, "careful", now);
+  ok(bytes(block) <= BUDGET && !block.includes("  why: "), "step 2: every why dropped before index lines");
+  ok(compact.entries.some((e: any) => e.id === "ancient-context" && e.reason === "index-compact"), "oldest description goes first");
+  ok(!compact.leftOut.some((e: any) => e.kind === "memory"), "all notes still fit as index lines");
+  ok(Array.from({ length: 12 }, (_, i) => `[new-gotcha-${i}]`).every((id) => block.includes(id)), "the newest gotchas stay");
   ok(block.includes("## Decisions (newest first)") && /^- \[d20\] /m.test(block), "decision lines stay");
+}
+
+// --- 6. a dropped why leaves a marker, and the sizes stay exact around the limit
+{
+  const date = daysAgo(1);
+  const choice = (n: number, why: string | null, details: string | null = null) =>
+    ({ id: `d${n}`, title: `Choice ${n}`, why, details, date, by: null, supersedes: [], supersededBy: null });
+  const make = (decisions: any[], filler: number) => ({
+    key: "test:markers", name: "markers", nextDecision: 20, decisions,
+    memories: Array.from({ length: 60 }, (_, i) => ({
+      id: `n-${i}`, type: "context", title: "Note", description: "d".repeat(Math.max(0, Math.min(200, filler - i * 200))),
+      body: "", updated: date, created: date, by: null,
+    })),
+  });
+  const sizeOf = (d: any) => bytes(prompt.buildInjection(d, "careful", now));
+  /** Filler that puts the block exactly at the limit with every why in place. */
+  const fillerFor = (decisions: any[]) => {
+    let filler = BUDGET - sizeOf(make(decisions, 0));
+    // Each description that isn't empty also adds ": ".
+    for (let i = 0; i < 9; i++) filler += BUDGET - sizeOf(make(decisions, filler - 200)) - 202;
+    return filler;
+  };
+  const line = (block: any, n: number) => new RegExp(`^- \\[d${n}\\] .*(\\n  why: .*)?`, "m").exec(block.text)![0];
+
+  const decisions = [
+    choice(1, "oldest reason, long enough to drop"), choice(2, "has details too, long enough to drop", "More."),
+    choice(3, null), choice(4, "four"), choice(5, "żż"), choice(6, "five5"), choice(7, "żżż"), choice(8, "newest reason, long enough to drop"),
+  ];
+  const at = fillerFor(decisions);
+  const full = prompt.buildBlock(make(decisions, at), "careful", now);
+  ok(bytes(full.text) === BUDGET && !full.entries.some((e: any) => e.reason === "decision-why-dropped"), `every why fits at exactly the limit (${bytes(full.text)})`);
+  let bad = "";
+  for (let over = -5; over <= 150; over++) {
+    const d = make(decisions, at + over);
+    const block = prompt.buildBlock(d, "careful", now);
+    const size = bytes(block.text);
+    if (size > BUDGET) bad ||= `+${over}: ${size} bytes`;
+    if (block.entries.reduce((sum: number, e: any) => sum + e.bytes, block.fixedBytes) !== size) bad ||= `+${over}: sizes don't add up`;
+    if (block.leftOut.length || block.entries.length !== 68) bad ||= `+${over}: an entry is missing`;
+    if (JSON.stringify(block) !== JSON.stringify(prompt.buildBlock(d, "careful", now))) bad ||= `+${over}: not the same twice`;
+    for (const e of block.entries.filter((e: any) => e.kind === "decision")) {
+      const text = line(block, Number(e.id.slice(1)));
+      const dropped = e.reason === "decision-why-dropped";
+      if (e.bytes !== bytes(text) + 1) bad ||= `+${over}: ${e.id} size`;
+      if (dropped === text.includes("  why: ") && e.id !== "d3") bad ||= `+${over}: ${e.id} reason`;
+      if (count(text, "(+ details)") !== Number(dropped || e.id === "d2")) bad ||= `+${over}: ${e.id} marker: ${text}`;
+    }
+  }
+  ok(!bad, "around the limit: " + bad);
+  const one = prompt.buildBlock(make(decisions, at + 1), "careful", now);
+  ok(line(one, 1).endsWith("Choice 1 (+ details)") && line(one, 2).includes("  why: "), "one byte over: only the oldest why goes");
+
+  // Far over the limit: every why goes, except those no longer than the marker.
+  const packed = prompt.buildBlock(make(decisions, 12_000), "careful", now);
+  const dropped = packed.entries.filter((e: any) => e.reason === "decision-why-dropped").map((e: any) => e.id);
+  ok([...dropped].sort().join() === "d1,d2,d6,d7,d8", "a why of 4 bytes or less saves nothing and stays: " + dropped);
+  ok(line(packed, 4).endsWith("\n  why: four") && line(packed, 5).endsWith("\n  why: żż") && line(packed, 7).endsWith("Choice 7 (+ details)"), "counted in bytes, not characters");
+  ok(bytes(packed.text) <= BUDGET && packed.entries.filter((e: any) => e.kind === "decision").length === 8, "no decision is lost");
+
+  // The longest decision lines still fit with their markers.
+  const wide = Array.from({ length: 15 }, (_, i) => ({ ...choice(i + 1, "次".repeat(240)), title: "次".repeat(140) }));
+  const widest = prompt.buildBlock({ ...make(wide, 12_000), name: "次".repeat(5000) }, "careful", now);
+  ok(bytes(widest.text) <= BUDGET && widest.entries.filter((e: any) => e.reason === "decision-why-dropped").length === 15, "15 long titles with markers fit");
 }
 
 console.log(`block: ${pass} passed, ${fail} failed`);

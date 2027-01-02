@@ -1,4 +1,4 @@
-import type { BlockReason, ChangeAction, EntryKind, MemoryType, SessionState } from "../shared/memory";
+import type { BlockReason, MemoryBudget, ChangeAction, EntryKind, MemoryType, SessionState } from "../shared/memory";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -38,7 +38,7 @@ export function formatAge(date: string, now: number = Date.now()): string {
 
 /**
  * Age label for a status memory in the panel. `review` is "unconfirmed" (7 to 30 days, agents
- * still see the body) or "stale" (index only), as the server reports them.
+ * can still get the body) or "stale" (index only), as the server reports them.
  */
 export function formatStatusAge(date: string, review: "unconfirmed" | "stale" | null, now: number = Date.now()): string {
   const age = formatAge(date, now);
@@ -81,12 +81,25 @@ export function utf8Bytes(text: string): number {
 export const BLOCK_REASONS: Record<BlockReason, string> = {
   "status-full": "recent status, in full",
   "status-cut": "recent status, cut at 1.5 KB",
+  "status-short": "recent status, shortened to fit",
+  "status-collapsed": "recent status, moved to the index",
+  "index-compact": "short index line",
   index: "listed in the index",
   decision: "newest decision",
   "decision-why-dropped": "reason left out for space",
   "decision-title": "older decision, title only",
   shared: "shared note",
 };
+
+export function blockLabel(reason: BlockReason, shortened?: boolean): string {
+  if (shortened && reason === "status-full") return "recent status, full body with shortened title or description";
+  const suffix = shortened && ["decision", "shared", "index"].includes(reason) ? ", shortened" : "";
+  return BLOCK_REASONS[reason] + suffix;
+}
+
+export function compactionText({ shortened, omitted }: Pick<MemoryBudget, "shortened" | "omitted">): string {
+  return `${shortened} shortened, ${omitted} omitted. Agents can call project_memory_read for the full index or pass an ID for details.`;
+}
 
 /** What an open session has, in the preview. */
 export const SESSION_STATES: Record<SessionState, string> = {

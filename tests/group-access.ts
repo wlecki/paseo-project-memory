@@ -9,6 +9,8 @@ const store = await import(root + "/server/store.ts");
 const groups = await import(root + "/server/groups.ts");
 const tools = await import(root + "/server/tools.ts");
 const { GROUP_RULES } = await import(root + "/server/group-text.ts");
+const { settingsFor } = await import("./preview-env");
+const groupPanel = (await import(root + "/server/group-handlers.ts")).makeGetWorkspaceGroupHandler(settingsFor("careful"));
 const usage = await import(root + "/server/usage.ts");
 const { linksIn } = await import(root + "/server/links.ts");
 checkDataRoot(store.DATA_ROOT);
@@ -74,7 +76,14 @@ async function answers(project: string): Promise<string[]> {
   for (const input of queries) result.push(await text(read, project, input));
   const body = `${"Long body. ".repeat(20)}See [[example-sites/m1]].`;
   const saved = await text(save, project, { kind: "memory", title: "Feed times", description: "The product feed sends times in UTC", type: "gotcha", body });
-  result.push(saved, await text(remove, project, { id: /memory (\S+)/.exec(saved)![1] }));
+  // The repeated save gets a longer id and a group can now add to the prompt size.
+  const workspaceId = `ws-${project}`;
+  const snapshot = await (await import(root + "/server/handlers.ts")).handleGet({ workspaceId }, { paseo });
+  const group = await groupPanel({ workspaceId, projectKey: snapshot.project.key }, { paseo });
+  const prompt = group.status === "member" ? group.budget : snapshot.budget;
+  const sizes = `Prompt (careful) ${prompt.usedBytes}/12288 bytes. Stored ${snapshot.budget.storedBytes}/65536 bytes.`;
+  assert(saved.includes(sizes), saved);
+  result.push(saved.replace(sizes, ""), await text(remove, project, { id: /memory (\S+)/.exec(saved)![1] }));
   return result.map((item) => item.replace(/feed-times-\d/g, "feed-times"));
 }
 const before = { outside: await answers("outside"), shop: await answers("shop") };
@@ -148,7 +157,8 @@ renameSync(`${oldFolder}-kept`, oldFolder);
   assert.equal(await text(read, "shop", {}, "parent"), plain, "a subagent reads the same");
   assert.equal(bytes(GROUP_RULES), 501);
   assert.equal(bytes(HEADING), 53);
-  assert.equal(bytes(read.description), 705);
+  assert.equal(bytes(read.description), 616);
+  assert.match(read.description, /shorten or omit entries/);
   assert.equal(bytes(read.input.shape.id.description), 76);
   assert.equal(read.title, "Read memory");
 }

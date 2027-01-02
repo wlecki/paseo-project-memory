@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.2.0 (2027-01-02)
+
+- A full prompt no longer blocks saves, edits or undo. The plugin fits the session text into 12 KB and keeps the full entries available through `project_memory_read`.
+- Workspaces still share one project memory. Recent work that mentions the checkout can get more space in its prompt.
+- The Memory panel shows prompt size and stored size separately. **What agents see** counts shared notes and shows which entries got shorter or didn't fit. Switching projects clears the previous preview.
+- When a decision reason doesn't fit, the title points to the details. If there's no room for shared notes, the prompt still tells agents how many they can read.
+- You can shorten an oversized hand-edited file even when adding missing dates would have made it larger.
+- The store now refuses a 501st note. Previously that save could make the folder too large to load.
+
 ## 2.1.1 (2026-12-31)
 
 - On Paseo 0.23, **Disable provider-native memory** now works for named Claude Code and Codex accounts, even in workspaces without a project. Both switches stay off by default.

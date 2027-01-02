@@ -41,6 +41,7 @@ interface WorkspaceInfo {
   /** Null when Paseo sent none. Only a host without project keys needs it, for the path key. */
   rootPath: string | null;
   directory: string | null;
+  hint?: string;
 }
 
 /** A project Paseo has now. Clones of one git remote have the same key but their own ids. */
@@ -126,11 +127,26 @@ async function lookUpWorkspace(paseo: PaseoApi, workspaceId: string, timeoutMs: 
   const projectId = text(workspace.projectId);
   if (!projectId) throw new NoProjectError("no-project", `workspace ${workspaceId} has no project`);
   const rootPath = rootOf(workspace.projectRootPath);
+  const directory = text(workspace.workspaceDirectory);
+  const checkout = workspace.project?.checkout;
+  // A worktree folder often names a branch. Only trust its reported source checkout.
+  const worktree = workspace.workspaceKind === "worktree" || workspace.worktreeSlug ||
+    workspace.gitRuntime?.isPaseoOwnedWorktree || checkout?.isPaseoOwnedWorktree;
+  const source = worktree ? text(checkout?.mainRepoRoot) : directory;
+  const tree = text(checkout?.worktreeRoot);
+  let hint: string | undefined;
+  if (workspace.workspaceKind !== "directory" && source && rootPath && directory &&
+      path.isAbsolute(source) && path.isAbsolute(rootPath) && path.isAbsolute(directory) &&
+      (!worktree || (tree && path.isAbsolute(tree) && path.resolve(tree) === path.resolve(directory)))) {
+    const root = path.resolve(rootPath);
+    if (path.resolve(directory) !== root && path.resolve(source) !== root) hint = path.basename(source);
+  }
   return {
     projectId,
     name: text(workspace.projectCustomName) ?? text(workspace.projectDisplayName),
     rootPath,
-    directory: text(workspace.workspaceDirectory) ?? rootPath,
+    directory: directory ?? rootPath,
+    hint,
   };
 }
 
@@ -317,6 +333,18 @@ export async function resolveProjectIn(
   let used = projects;
   const project = await identify(paseo, workspaceId, timeoutMs, async () => (used = newestOf(projects)));
   return { project, projects: used };
+}
+
+/** Presentation only. Never use a workspace name or folder to pick a store. */
+export function workspaceHint(workspaceId: string): string | undefined {
+  return workspaceCache.get(workspaceId)?.hint;
+}
+
+/** Has a more recent lookup or archive invalidated a panel request that's still running? */
+export function stillCurrent(workspaceId: string, project: ProjectRef): boolean {
+  const info = workspaceCache.get(workspaceId);
+  return !!info && info.projectId === project.projectId &&
+    lastList?.projects.some((item) => item.projectId === info.projectId && item.key === project.key) === true;
 }
 
 /** The folder a new agent in this workspace starts in. Null when Paseo doesn't say. */

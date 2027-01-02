@@ -1,6 +1,6 @@
 import { defineRpc, defineSubscription } from "@getpaseo/plugin";
 import { z } from "zod";
-import { changeId, decisionEntry, decisionId, memoryChange, memoryEntry, memoryId, workspaceId } from "./memory";
+import { changeId, decisionEntry, decisionId, memoryBudget, memoryChange, memoryEntry, memoryId, workspaceId } from "./memory";
 
 // Limits for groups (see shared/memory.ts for the ones groups share with projects).
 export const GROUP_ID_MIN = 2;
@@ -152,6 +152,8 @@ export const workspaceGroup = z.discriminatedUnion("status", [
     status: z.literal("member"),
     group: groupInfo,
     audience: groupAudience,
+    /** Includes the project, group and any separator. */
+    budget: memoryBudget.optional(),
     notes: z.discriminatedUnion("status", [
       z.object({
         status: z.literal("ready"),
@@ -174,7 +176,7 @@ export type WorkspaceGroup = z.infer<typeof workspaceGroup>;
 
 export const getWorkspaceGroupRpc = defineRpc({
   name: "group.get",
-  input: z.object({ workspaceId }),
+  input: z.object({ workspaceId, projectKey: z.string().optional() }),
   output: workspaceGroup,
 });
 

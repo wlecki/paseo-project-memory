@@ -14,30 +14,21 @@ const uniq = (i: number) => `${words[i % 26]} ${words[Math.floor(i / 26) % 26]}$
 
 // --- budget
 const pb = { key: "test:budget", name: "budget" };
-let refused: any = null, count = 0;
-for (let i = 0; i < 120 && !refused; i++) {
-  try {
-    await store.saveMemory(pb, user, { title: `Topic ${uniq(i)}`, description: `${uniq(i)} `.repeat(14).trim().slice(0, 158), type: "context", body: "", force: true });
-    count++;
-  } catch (e: any) { refused = e; }
+for (let i = 0; i < 80; i++) {
+  await store.saveMemory(pb, user, { title: `Topic ${uniq(i)}`, description: `${uniq(i)} `.repeat(14).trim().slice(0, 158), type: "context", body: "", force: true });
 }
 let doc = await store.loadDoc(pb);
-const used = prompt.measureBlock(doc, new Date());
-ok(refused instanceof store.MemoryRefusal && /^Memory is full: merge, shorten or remove something/.test(refused.message) && /always-loaded block/.test(refused.message) && /over the 12 KB limit/.test(refused.message), "budget refusal: " + refused?.message.slice(0, 90));
-ok(BUDGET === 12 * 1024 && used <= BUDGET && used > BUDGET - 1200, `block under budget after refusal (${used} bytes, ${count} saved)`);
-ok(Buffer.byteLength(prompt.buildInjection(doc, "liberal", new Date())) <= BUDGET, "injection fits");
-// push over budget by hand, then shrinking is allowed, growing is refused
+const block = prompt.buildBlock(doc, "careful", new Date());
+ok(doc.memories.length === 80 && block.entries.some((e: any) => e.reason === "index-compact"), "a compact index allows saves past 12 KB");
+ok(BUDGET === 12 * 1024 && Buffer.byteLength(block.text) <= BUDGET, "injection fits");
 const folder = store.projectFolder(pb);
 for (let i = 0; i < 5; i++) writeFileSync(`${folder}/memories/hand-${i}.md`, `---\ntitle: Hand ${i}\ndescription: ${"x".repeat(150)}\ntype: context\n---\n`);
 doc = await store.loadDoc(pb);
-ok(prompt.measureBlock(doc, new Date()) > BUDGET, "over budget by hand edit");
-const inj = prompt.buildInjection(doc, "careful", new Date());
-ok(Buffer.byteLength(inj) <= BUDGET && /more not shown; call project_memory_read/.test(inj), "injection cut to fit when over by hand");
 const first = doc.memories.find((m: any) => m.id.startsWith("topic-"));
 let r = await store.updateMemory(pb, user, first.id, { title: first.title, description: "short", type: "context", body: "a" }).then(() => "ok", (e: any) => e.message);
 ok(r === "ok", "shrinking change allowed while over budget: " + r);
 r = await store.updateMemory(pb, user, first.id, { title: first.title, description: "short but a little longer now", type: "context", body: "a" }).then(() => "ok", (e: any) => e.message);
-ok(/Memory is full/.test(r), "growing change refused while over budget");
+ok(r === "ok", "growing change allowed while the index needs compaction");
 r = await store.updateMemory(pb, user, first.id, { title: first.title, description: "short", type: "context", body: "a long context body is not in the block ".repeat(20) }).then(() => "ok", (e: any) => e.message);
 ok(r === "ok", "context body growth allowed (block unchanged): " + r);
 r = await store.removeEntry(pb, user, "memory", "hand-0").then(() => "ok", (e: any) => e.message);
@@ -53,33 +44,35 @@ ok(r === "ok", "remove always allowed");
   writeFileSync(fw + "/decisions.md", dec.join("\n"));
   const noWhys = (d: any) => ({ ...d, decisions: d.decisions.map((x: any) => ({ ...x, why: null })) });
   let dw = await store.loadDoc(pw);
-  for (let i = 0; i < 120 && prompt.measureBlock(dw, new Date()) <= BUDGET; i++) {
+  for (let i = 0; i < 120 && !prompt.buildBlock(dw, "careful", new Date()).entries.some((e: any) => e.reason === "decision-why-dropped"); i++) {
     writeFileSync(`${fw}/memories/fill-${i}.md`, `---\ntitle: Fill ${uniq(i)}\ndescription: ${"z".repeat(150)}\ntype: context\n---\n`);
     dw = await store.loadDoc(pw);
   }
-  ok(prompt.measureBlock(dw, new Date()) > BUDGET && prompt.measureBlock(noWhys(dw), new Date()) < BUDGET - 1000, "over budget only because of whys");
+  ok(Buffer.byteLength(prompt.buildInjection(noWhys(dw), "careful", new Date())) < BUDGET - 1000, "over budget only because of whys");
   const inj = prompt.buildInjection(dw, "careful", new Date());
   ok(Buffer.byteLength(inj) <= BUDGET, "why-trimmed block fits");
   ok(!inj.includes("WHY1-") && inj.includes("WHY15-") && inj.includes("WHY10-"), "oldest whys dropped, newest kept");
   ok(!/more not shown/.test(inj) && !inj.includes("[cut to fit") && (inj.match(/^- \[fill-/gm) ?? []).length === dw.memories.length, "index untouched while dropping whys is enough");
   ok(/- \[d1\] 2026-01-01: Choice [^\n]*\n(- |\n)/.test(inj), "decision line stays when its why is dropped");
+  ok(/^- \[d1\] [^\n]* \(\+ details\)$/m.test(inj) && /^- \[d15\] [^\n]*(?<!\(\+ details\))\n  why: WHY15-/m.test(inj), "only a decision without its why gets the marker");
 }
-// a save that would push the uncut block over budget only because of its why is refused
+// a decision that only fits without its why is still stored in full
 {
-  const pv = { key: "test:why-refusal", name: "why refusal" };
+  const pv = { key: "test:why-save", name: "why save" };
   const fv = store.projectFolder(pv);
   mkdirSync(fv + "/memories", { recursive: true });
   let dv = await store.loadDoc(pv);
-  for (let i = 0; i < 600 && prompt.measureBlock(dv, new Date()) <= BUDGET - 170; i++) {
+  for (let i = 0; i < 600 && Buffer.byteLength(prompt.buildInjection(dv, "careful", new Date())) <= BUDGET - 170; i++) {
     writeFileSync(`${fv}/memories/fill-${i}.md`, `---\ntitle: F${i}\ndescription: ${"z".repeat(30)}\ntype: context\n---\n`);
     dv = await store.loadDoc(pv);
   }
-  const before = prompt.measureBlock(dv, new Date());
+  const before = Buffer.byteLength(prompt.buildInjection(dv, "careful", new Date()));
   ok(before > BUDGET - 170 && before <= BUDGET - 100, `block just under budget (${before})`);
   r = await store.saveDecision(pv, user, { title: "Pick one", why: "because ".repeat(25).trim(), force: true }).then(() => "ok", (e: any) => e.message);
-  ok(/Memory is full/.test(r) && /over the 12 KB limit/.test(r), "save refused when its why puts the block over: " + r.slice(0, 60));
-  r = await store.saveDecision(pv, user, { title: "Pick one", force: true }).then(() => "ok", (e: any) => e.message);
-  ok(r === "ok", "same save without a why fits: " + r);
+  const written = await store.loadDoc(pv);
+  ok(r === "ok" && written.decisions[0].why === "because ".repeat(25).trim(), "persist the full why");
+  ok(prompt.buildBlock(written, "careful", new Date()).entries.at(-1).reason === "decision-why-dropped", "omit the why in the prompt only");
+  ok(/^- \[d1\] \S+ Pick one \(\+ details\)$/m.test(prompt.buildInjection(written, "careful", new Date())), "the line says there is more to read");
 }
 
 // --- folder cap

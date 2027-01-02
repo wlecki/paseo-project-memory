@@ -1,14 +1,11 @@
 import type { PaseoApi } from "@getpaseo/client";
 import type { PluginLaunchWrap, PluginServerContext, PluginSessionOpenRequest } from "@getpaseo/plugin/server";
-import { INJECT_BUDGET_BYTES, WORKSPACE_ID_PATTERN } from "../shared/memory";
-import type { SavePolicy } from "../shared/settings";
-import { NoProjectError, listProjects, resolveProject } from "./project";
+import { WORKSPACE_ID_PATTERN } from "../shared/memory";
+import { NoProjectError, listProjects, resolveProject, stillCurrent, workspaceHint } from "./project";
 import type { MemoryDoc } from "./format";
-import { buildGroupSection } from "./group-block";
+import { sessionPrompt, type SessionPrompt } from "./session-prompt";
 import { GROUP_LOAD_MS, groupHashOf, loadGroup, readGroupsInTime, type GroupLoad } from "./group-load";
-import { GROUP_LOAD_FAILED } from "./group-text";
 import { updateMembers } from "./groups";
-import { buildBlock, type Block } from "./prompt";
 import { MemoryRefusal, loadDoc, type ProjectRef } from "./store";
 import { makeReadTool, removeMemoryTool, saveToolFor } from "./tools";
 import { memoryProvider, type MemoryProvider } from "./providers";
@@ -60,54 +57,6 @@ export async function loadForSession(project: ProjectRef): Promise<MemoryDoc | M
     if (error instanceof MemoryRefusal) return error;
     throw error;
   });
-}
-
-/** The project's part of the system prompt. The same with and without a group. */
-function sessionBlock(loaded: MemoryDoc | MemoryRefusal, policy: SavePolicy, now: Date): Block {
-  if (!(loaded instanceof MemoryRefusal)) return buildBlock(loaded, policy, now);
-  const text = `Project memory couldn't load: ${loaded.message}`;
-  return fixedBlock(text);
-}
-
-function fixedBlock(text: string): Block {
-  return { text, entries: [], fixedBytes: Buffer.byteLength(text, "utf8"), leftOut: [] };
-}
-
-/** The group's part, or null when there is nothing to add. `room` is what's left of the budget. */
-function groupBlock(load: GroupLoad, room: number, now: Date): Block | null {
-  if (load.status === "ready") {
-    try {
-      return buildGroupSection(load.group, load.doc, room, now);
-    } catch (error) {
-      console.error("[project-memory] could not build the group section", error);
-    }
-  } else if (load.status !== "failed") return null;
-  return Buffer.byteLength(GROUP_LOAD_FAILED, "utf8") <= room ? fixedBlock(GROUP_LOAD_FAILED) : null;
-}
-
-export interface SessionPrompt extends Omit<Block, "text"> {
-  /** One text for the project, and one for its group when there is something to add. */
-  parts: string[];
-}
-
-/** What a new session gets in its system prompt. The panel's preview shows the same. */
-export function sessionPrompt(
-  loaded: MemoryDoc | MemoryRefusal,
-  group: GroupLoad,
-  policy: SavePolicy,
-  now: Date,
-): SessionPrompt {
-  const { text, ...project } = sessionBlock(loaded, policy, now);
-  // Paseo joins the parts with a blank line.
-  const room = INJECT_BUDGET_BYTES - Buffer.byteLength(text, "utf8") - 2;
-  const shared = groupBlock(group, room, now);
-  if (!shared) return { parts: [text], ...project };
-  return {
-    parts: shared.text ? [text, shared.text] : [text],
-    entries: [...project.entries, ...shared.entries],
-    fixedBytes: project.fixedBytes + shared.fixedBytes,
-    leftOut: [...project.leftOut, ...shared.leftOut],
-  };
 }
 
 /** One line per session open for everything that keeps a project from its group's notes. */
@@ -253,9 +202,9 @@ export function registerSessionHook(server: PluginServerContext, settings: Memor
           throw new NoProjectError("project-missing", `Paseo doesn't list project ${project.projectId} any more`);
         }
         // Or with another key (the git remote changed, for one).
-        if (keyNow !== project.key) return MOVED;
+        if (keyNow !== project.key || !stillCurrent(workspaceId, project)) return MOVED;
         logGroupProblem(project, group);
-        const prompt = sessionPrompt(doc, group, savePolicy, new Date());
+        const prompt = sessionPrompt(doc, group, savePolicy, new Date(), workspaceHint(workspaceId));
         return { project, hash: doc instanceof MemoryRefusal ? null : contentHash(doc), group, hookSettings, tools, prompt, provider };
       };
       const additions = (async () => {

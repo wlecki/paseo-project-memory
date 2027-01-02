@@ -19,7 +19,7 @@ import type {
   undoGroupChangeRpc,
   watchGroupsSubscription,
 } from "../shared/groups";
-import { sortDecisions, sortMemories, type MemoryDoc } from "./format";
+import { sortDecisions, sortMemories } from "./format";
 import {
   actingProject,
   checkEntry,
@@ -31,6 +31,7 @@ import {
   shownAudience,
   undoEntryChange,
 } from "./group-entries";
+import { loadGroup, PROJECT_CHANGED, readGroupsInTime, type GroupLoad } from "./group-load";
 import { watchGroups } from "./group-watch";
 import {
   GroupChanged,
@@ -46,8 +47,9 @@ import {
   readGroups,
   type GroupsState,
 } from "./groups";
-import { loadForSession, sessionPrompt } from "./hook";
-import { NoProjectError, workspaceDirectory, type ListedProject } from "./project";
+import { loadForSession } from "./hook";
+import { memoryBudget, sessionPrompt } from "./session-prompt";
+import { NoProjectError, newestOf, workspaceDirectory, workspaceHint, stillCurrent, type ListedProject } from "./project";
 import { oldNoteIds } from "./prompt";
 import { cwdAllowed, hookEnabledFor } from "./rollout";
 import { readSavePolicy, type MemorySettingsHandle } from "./settings";
@@ -60,71 +62,76 @@ function reasonOf(error: unknown): string {
 
 // For a workspace
 
-type Notes = Extract<WorkspaceGroup, { status: "member" }>["notes"];
-type Fit = Extract<Notes, { status: "ready" }>["fit"];
+type Member = Extract<WorkspaceGroup, { status: "member" }>;
+type Loaded = Extract<GroupLoad, { status: "ready" | "failed" }>;
 
-/**
- * How many of the group's entries a new session lists, counted in the prompt the hook would build.
- * Undefined when the hook adds no prompt at all.
- */
-async function fitOf(project: ProjectRef, directory: string | null, group: MemoryGroup, doc: MemoryDoc, settings: MemorySettingsHandle): Promise<Fit> {
-  if (!hookEnabledFor(project.key) || !cwdAllowed(directory)) return undefined;
+/** Count the joined prompt here so a slow group can't delay loading or saving project entries. */
+async function measureGroup(
+  workspaceId: string, project: ProjectRef, directory: string | null, group: Loaded, settings: MemorySettingsHandle,
+) {
+  if (!hookEnabledFor(project.key) || !cwdAllowed(directory)) return {};
   try {
     const [loaded, policy] = await Promise.all([loadForSession(project), readSavePolicy(settings)]);
-    const { entries } = sessionPrompt(loaded, { status: "ready", group, doc }, policy, new Date());
+    const prompt = sessionPrompt(loaded, group, policy, new Date(), workspaceHint(workspaceId));
     return {
-      shown: entries.filter((entry) => entry.reason === "shared").length,
-      total: doc.memories.length + doc.decisions.length,
+      budget: loaded instanceof MemoryRefusal ? undefined : memoryBudget(loaded, prompt),
+      fit: group.status === "ready" ? {
+        shown: prompt.entries.filter((entry) => entry.reason === "shared").length,
+        total: group.doc.memories.length + group.doc.decisions.length,
+      } : undefined,
     };
   } catch (error) {
     console.error("[project-memory] could not tell how many group notes fit", error);
-    return undefined;
-  }
-}
-
-async function notesOf(project: ProjectRef, directory: string | null, group: MemoryGroup, settings: MemorySettingsHandle): Promise<Notes> {
-  const ref = groupRefOf(group);
-  try {
-    const doc = await loadDoc(ref);
-    return {
-      status: "ready",
-      memories: sortMemories(doc.memories),
-      decisions: sortDecisions(doc.decisions),
-      recent: await readRecent(ref),
-      oldNotes: oldNoteIds(doc, new Date()),
-      fit: await fitOf(project, directory, group, doc, settings),
-    };
-  } catch (error) {
-    if (!(error instanceof MemoryRefusal)) console.error("[project-memory] could not load a group's notes", error);
-    return { status: "failed", reason: reasonOf(error) };
+    return {};
   }
 }
 
 export function makeGetWorkspaceGroupHandler(settings: MemorySettingsHandle) {
   return async (
-    { workspaceId }: RpcInput<typeof getWorkspaceGroupRpc>,
+    { workspaceId, projectKey }: RpcInput<typeof getWorkspaceGroupRpc>,
     { paseo }: PluginHandlerContext,
   ): Promise<RpcOutput<typeof getWorkspaceGroupRpc>> => {
-    const before = await readGroups();
-    if (before.status === "unreadable") return { status: "unavailable", path: before.path };
+    const before = await readGroupsInTime();
     // Most users have no groups, so don't ask Paseo for its projects then.
-    if (!before.groups.length) return { status: "none" };
+    if (before.status !== "unreadable" && !before.groups.length) return { status: "none" };
     const acting = await actingProject(paseo, workspaceId).catch((error: unknown) => {
-      if (error instanceof NoProjectError) return null;
+      if (error instanceof NoProjectError && projectKey === undefined) return null;
       throw error;
     });
-    // A workspace without a project is in no group, and gets nothing of any group.
     if (!acting) return { status: "none" };
     const { project, projects } = acting;
-    const state = await readGroups();
+    if (projectKey !== undefined && projectKey !== project.key) throw new Error(PROJECT_CHANGED);
+    if (before.status === "unreadable") return { status: "unavailable", path: before.path };
+    const load = await loadGroup(paseo, project);
+    if (!stillCurrent(workspaceId, project)) throw new Error(PROJECT_CHANGED);
+    if (load.status === "unreadable") throw new Error(load.reason);
+    if (load.status === "none" || load.status === "unclear") return load;
+
+    const { group } = load;
+    const directory = await workspaceDirectory(paseo, workspaceId);
+    const { budget, fit } = await measureGroup(workspaceId, project, directory, load, settings);
+    const notes: Member["notes"] = load.status === "failed" ? { status: "failed", reason: load.reason } : {
+      status: "ready",
+      memories: sortMemories(load.doc.memories),
+      decisions: sortDecisions(load.doc.decisions),
+      recent: await readRecent(groupRefOf(group)),
+      oldNotes: oldNoteIds(load.doc, new Date()),
+      fit,
+    };
+
+    // Membership and the workspace key can both change during the file reads.
+    const state = await readGroupsInTime();
+    if (!stillCurrent(workspaceId, project)) throw new Error(PROJECT_CHANGED);
     const match = matchGroup(state, project);
     if (match.status !== "member") return match;
-    const { id, name, about } = match.group;
+    if (groupRevision(match.group) !== groupRevision(group)) throw new Error("The group changed while loading its notes. Try again.");
+    const { id, name, about } = group;
     return {
       status: "member",
       group: { id, name, about },
-      audience: shownAudience(audienceOf(match.group, state, projects)),
-      notes: await notesOf(project, await workspaceDirectory(paseo, workspaceId), match.group, settings),
+      audience: shownAudience(audienceOf(match.group, state, newestOf(projects))),
+      notes,
+      budget,
     };
   };
 }

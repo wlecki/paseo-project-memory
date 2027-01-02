@@ -132,6 +132,32 @@ await step("1: a file with many decisions without an id doesn't hold up an open"
 });
 
 if (pipes) {
+  await step("project entries and save replies don't wait for a stuck group file", async () => {
+    const { handleGet } = await import(root + "/server/handlers.ts");
+    const { saveMemoryTool } = await import(root + "/server/tools.ts");
+    const workspaceId = "ws_shop";
+    const agent = { id: "agent", workspaceId, provider: "test", title: null };
+    paseo.agents = { ref: () => ({ timeline: { append: async () => {} } }) };
+    writeNotes(1);
+    writeGroups([member("shop")]);
+    pipe(noteFile(1));
+    try {
+      const [panel, loadTime] = await timed(() => handleGet({ workspaceId }, { paseo }, settingsFor("careful")));
+      assert.equal(panel.budget.usedBytes, Buffer.byteLength(alone.shop));
+      const [saved, saveTime] = await timed(() => saveMemoryTool.execute({
+        kind: "memory", title: "Slow disk trial", type: "context", description: "Check the shared note",
+        body: "See [[example-sites/m1]] for the full list.",
+      }, { paseo, agent }));
+      assert(!saved.isError, saved.text);
+      assert.match(saved.text, /Prompt size unavailable\. Stored \d+\/65536 bytes/);
+      assert(!saved.text.includes("point to nothing"));
+      assert(loadTime < 800 && saveTime < 800, `took ${loadTime} and ${saveTime} ms`);
+    } finally {
+      await release([noteFile(1)], () => writeNotes(1));
+    }
+    await store.removeEntry({ key: "k-shop", name: "shop" }, user, "memory", "slow-disk-trial");
+  });
+
   await step("2: notes that hang keep one read busy, and later opens don't wait", async () => {
     writeNotes(16);
     writeGroups([member("shop"), member("blog")]);

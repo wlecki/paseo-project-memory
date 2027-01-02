@@ -6,13 +6,13 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { checkDataRoot, root } from "./env";
 
-// After the update, without groups: the same as 1.5.0, and no group files.
+// Check the upgrade fixture, including unchanged files and undo records from 1.5.0.
 {
   const { status, stdout, stderr } = spawnSync(process.execPath, [path.join(import.meta.dir, "update-case.ts")], { encoding: "utf8" });
   assert.equal(status, 0, stderr);
   const now = JSON.parse(stdout);
   const before = JSON.parse(readFileSync(path.join(import.meta.dir, "update-1.5.0.json"), "utf8"));
-  for (const part of Object.keys(before)) assert.deepEqual(now[part], before[part], `${part}: same as 1.5.0`);
+  for (const part of Object.keys(before)) assert.deepEqual(now[part], before[part], `${part}: upgrade fixture`);
   assert.deepEqual(Object.keys(now), Object.keys(before));
 }
 

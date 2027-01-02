@@ -131,7 +131,7 @@ const BODY = "Line one of a longer body that explains the setup.\nLine two with 
   ok(liberal.includes("Save policy (liberal)") && !liberal.includes("only if verified"), "save tool: liberal policy");
   for (const [name, text] of [["careful", careful], ["liberal", liberal]]) {
     ok(text.startsWith(`Save policy (${name})`) && text.length < 1900, `save tool (${name}): policy first, under 1,900 characters (${text.length})`);
-    ok(text.includes("Check the index first") && text.includes("`updates: <id>`") && text.includes("Keep status memories current") && text.includes("If the project keeps its own decision records") && text.includes("Don't save what's already in AGENTS.md, CLAUDE.md or your global instructions") && text.includes("Never save secrets"), "save tool: update first, status upkeep, decision records, no duplicates, secrets");
+    ok(text.includes("Check project_memory_read first") && text.includes("`updates: <id>`") && text.includes("Keep status memories current") && text.includes("If the project keeps its own decision records") && text.includes("Don't save what's already in AGENTS.md, CLAUDE.md or your global instructions") && text.includes("Never save secrets"), "save tool: update first, status upkeep, decision records, no duplicates, secrets");
   }
   ok(save.input.shape.title.description.includes("2 to 5 words") && save.input.shape.description.description.includes("not what the note is about"), "save tool fields: short title, fact in the description");
   // Agents only see the field texts, so each one has to name the limit the store enforces.

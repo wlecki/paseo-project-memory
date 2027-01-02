@@ -50,9 +50,15 @@ type Notes = Extract<Member["notes"], { status: "ready" }>;
 
 const RECENT_LIMIT = 10;
 
-export function useWorkspaceGroup(workspaceId: string) {
+export function useWorkspaceGroup(workspaceId: string, projectKey?: string) {
   const getGroup = useRpc(getWorkspaceGroupRpc);
-  return useQuery({ queryKey: groupQueryKey(workspaceId), queryFn: () => getGroup({ workspaceId }) });
+  return useQuery({
+    queryKey: groupQueryKey(workspaceId, projectKey),
+    queryFn: () => getGroup({ workspaceId, projectKey }),
+    enabled: !!projectKey,
+    retry: false,
+    gcTime: 0,
+  });
 }
 
 interface Shared {
@@ -411,7 +417,7 @@ function LinkLine({ styles, text, link, onPress }: { styles: Styles; text: strin
   );
 }
 
-function LoadFailed({ styles, theme, reason, query }: { styles: Styles; theme: Theme; reason: string; query: GroupQuery }) {
+function LoadFailed({ styles, theme, reason, onChanged }: Pick<Shared, "styles" | "theme" | "onChanged"> & { reason: string }) {
   return (
     <View>
       <Text style={[styles.notice, { color: theme.colors.statusDanger }]} selectable>
@@ -424,8 +430,7 @@ function LoadFailed({ styles, theme, reason, query }: { styles: Styles; theme: T
           icon="RefreshCw"
           label="Try again"
           accessibilityLabel="Try loading the group's notes again"
-          disabled={query.isFetching}
-          onPress={() => void query.refetch()}
+          onPress={onChanged}
         />
       </View>
     </View>
@@ -435,6 +440,7 @@ function LoadFailed({ styles, theme, reason, query }: { styles: Styles; theme: T
 type GroupQuery = UseQueryResult<WorkspaceGroup>;
 
 interface SectionProps extends Shared {
+  projectKey: string;
   compact: boolean;
   now: number;
   query: GroupQuery;
@@ -442,14 +448,14 @@ interface SectionProps extends Shared {
 }
 
 /** "Shared in <group>", or the one line for a project without a group. */
-export function GroupSection({ compact, query, openDialog, now, ...shared }: SectionProps) {
+export function GroupSection({ projectKey, compact, query, openDialog, now, ...shared }: SectionProps) {
   const { styles, theme, workspaceId } = shared;
   const queryClient = useQueryClient();
   const [showProjects, setShowProjects] = useState(false);
   const [listChanged, setListChanged] = useState<ListNotice | null>(null);
   // It's here and not in the entry's row, which goes away with the entry. The number makes each one start fresh.
   const [deleting, setDeleting] = useState<(Deleting & { number: number }) | null>(null);
-  const state = query.data;
+  const state = query.isSuccess ? query.data : undefined;
   const shownList = state?.status === "member" ? state.audience.fingerprint : undefined;
   useEffect(() => {
     setListChanged((last) => noticeAfterLoad(last, shownList, query.dataUpdatedAt));
@@ -459,27 +465,23 @@ export function GroupSection({ compact, query, openDialog, now, ...shared }: Sec
     setListChanged(audience && { fingerprint: audience.fingerprint, at: Date.now() });
     if (!audience) return;
     setShowProjects(true);
-    queryClient.setQueryData<WorkspaceGroup>(groupQueryKey(workspaceId), (last) =>
+    queryClient.setQueryData<WorkspaceGroup>(groupQueryKey(workspaceId, projectKey), (last) =>
       last?.status === "member" ? { ...last, audience } : last,
     );
   }
 
-  const failed = query.isError ? (
-    <LoadFailed styles={styles} theme={theme} reason={errorMessage(query.error, "unknown error")} query={query} />
-  ) : null;
-
-  let content = failed;
+  if (query.isError) {
+    return <LoadFailed {...shared} reason={errorMessage(query.error, "unknown error")} />;
+  }
+  let content = null;
   if (state?.status === "none" || state?.status === "unclear") {
     content = (
-      <>
-        {failed}
-        <LinkLine
-          styles={styles}
-          text={noGroupText(state)!}
-          link={state.status === "none" ? "Set up groups" : "Fix in Groups"}
-          onPress={openGroupsSettings}
-        />
-      </>
+      <LinkLine
+        styles={styles}
+        text={noGroupText(state)!}
+        link={state.status === "none" ? "Set up groups" : "Fix in Groups"}
+        onPress={openGroupsSettings}
+      />
     );
   } else if (state?.status === "unavailable") {
     content = (
@@ -516,9 +518,8 @@ export function GroupSection({ compact, query, openDialog, now, ...shared }: Sec
               </Text>
             ))
           : null}
-        {failed}
         {notes.status === "failed" ? (
-          <LoadFailed styles={styles} theme={theme} reason={notes.reason} query={query} />
+          <LoadFailed {...shared} reason={notes.reason} />
         ) : (
           <ReadyNotes
             {...shared}

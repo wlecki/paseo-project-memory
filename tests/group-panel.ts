@@ -111,6 +111,23 @@ const created = await handlers.handleCreateGroup({ id: "example-sites", name: "E
 assert.equal(created.status, "saved");
 const at = { workspaceId: "ws_shop", groupId: "example-sites" };
 
+// Neither a stale request nor a change during measurement can return the previous group's notes.
+{
+  const input = { workspaceId: "ws_shop", projectKey: list[0].projectKey };
+  await assert.rejects(getWorkspaceGroup({ ...input, projectKey: "previous" }, { paseo }), /another project/);
+  const duringSwitch = handlers.makeGetWorkspaceGroupHandler({
+    ...settings,
+    read: async () => {
+      list[0].projectKey = "replacement";
+      await memoryHandlers.handleGet({ workspaceId: input.workspaceId }, { paseo });
+      return settings.read();
+    },
+  });
+  await assert.rejects(duringSwitch(input, { paseo }), /another project/);
+  list[0].projectKey = input.projectKey;
+  assert.equal((await getWorkspaceGroup(input, { paseo })).status, "member");
+}
+
 // Chat rows.
 {
   await tool(save, "ws_shop", { kind: "memory", title: "Feed times", type: "gotcha", description: "The feed sends UTC" });

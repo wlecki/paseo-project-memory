@@ -10,7 +10,6 @@ import {
   DECISION_ID_PATTERN,
   DECISION_TITLE_MAX,
   DECISION_WHY_MAX,
-  INJECT_BUDGET_BYTES,
   MAX_LOG_ENTRIES,
   MEMORY_BODY_MAX,
   MEMORY_DESCRIPTION_MAX,
@@ -50,7 +49,7 @@ import {
 import { APPLIES_MAX, entryVersion, groupId, type GroupDraft, type GroupEntry } from "../shared/groups";
 import { findSecret } from "./secrets";
 import { findSimilar, type Candidate } from "./similar";
-import { contentHash, measureBlock, measureGrowth } from "./prompt";
+import { contentHash } from "./prompt";
 
 export const DATA_ROOT = path.join(
   process.env.PASEO_HOME || path.join(homedir(), ".paseo"),
@@ -286,6 +285,8 @@ interface Sources {
   memories: Map<string, string>;
   /** Every *.md name in memories/, loaded or not, so a new memory never overwrites a file. */
   fileIds: Set<string>;
+  /** Files counted by the loader even when too large to parse. */
+  skippedFiles: number;
 }
 
 async function readSources(project: MemoryRef): Promise<Sources> {
@@ -347,7 +348,7 @@ async function readSources(project: MemoryRef): Promise<Sources> {
     const text = texts[index];
     if (text !== null) memories.set(id, text);
   });
-  return { decisions: await readOptional(decisionsPath), memories, fileIds };
+  return { decisions: await readOptional(decisionsPath), memories, fileIds, skippedFiles: wanted.length - memories.size };
 }
 
 function docFrom(project: MemoryRef, sources: Sources): MemoryDoc {
@@ -535,42 +536,29 @@ function cleanDetails(value: string | null | undefined): string | null {
 
 // Limits
 
-function contentBytes(doc: MemoryDoc): number {
+/** Serialized Markdown charged to the storage limit, including the decisions header. */
+export function contentBytes(doc: MemoryDoc): number {
   let total = Buffer.byteLength(renderDecisions(doc), "utf8");
   for (const memory of doc.memories) total += Buffer.byteLength(renderMemory(memory), "utf8");
   return total;
 }
 
-function kb(bytes: number): string {
-  return (bytes / 1024).toFixed(1);
+/** An oversized hand edit can still be corrected without growing the store. */
+function exceedsStorage(before: MemoryDoc, bytes: number): boolean {
+  return bytes > PROJECT_MAX_BYTES && bytes > contentBytes(before);
 }
 
-/**
- * Refuses a change that grows memory past a limit. A change that shrinks it always passes.
- * `block: false` skips the block budget, for changes that only move a date. Groups never have one:
- * the group gives way when a prompt is built.
- */
-function checkLimits(before: MemoryDoc, after: MemoryDoc, now: Date, { block = true, group = false } = {}): void {
-  const blockAfter = block && !group ? measureBlock(after, now) : 0;
-  // Growth is also checked without the decision title lines and the details markers.
-  if (
-    blockAfter > INJECT_BUDGET_BYTES &&
-    blockAfter > measureBlock(before, now) &&
-    measureGrowth(after, now) > measureGrowth(before, now)
-  ) {
-    throw new MemoryRefusal(
-      `Memory is full: merge, shorten or remove something. The always-loaded block would be ${kb(blockAfter)} KB, ` +
-        `over the ${INJECT_BUDGET_BYTES / 1024} KB limit. Shorten long descriptions or status bodies, merge memories ` +
-        "on the same topic, or remove status memories for finished work.",
-    );
+function checkLimits(before: MemoryDoc, after: MemoryDoc, group = false, skippedFiles = 0): void {
+  // Very short notes can reach the loader's file limit before the byte limit.
+  if (after.memories.length + skippedFiles > MAX_MEMORY_FILES) {
+    throw new MemoryRefusal(`The memory folder already has ${MAX_MEMORY_FILES} notes. Update an existing note to keep the folder readable.`);
   }
   const folderAfter = contentBytes(after);
-  if (folderAfter > PROJECT_MAX_BYTES && folderAfter > contentBytes(before)) {
+  if (exceedsStorage(before, folderAfter)) {
     if (group) throw new MemoryRefusal("The group is full: merge, shorten or remove something.");
     throw new MemoryRefusal(
-      `Memory is full: merge, shorten or remove something. The project memory files would take ${kb(folderAfter)} KB, ` +
-        `over the ${PROJECT_MAX_BYTES / 1024} KB limit. Shorten long bodies or details, or remove memories and ` +
-        "decisions that no longer matter.",
+      `The project memory files would take ${folderAfter} bytes, over the ${PROJECT_MAX_BYTES}-byte storage limit. ` +
+        "Shorten a body or decision details to make room.",
     );
   }
 }
@@ -614,17 +602,34 @@ async function writeAffected(project: MemoryRef, doc: MemoryDoc, sources: Source
   }
 }
 
-/** Gives hand-written entries a date right before their file is written. */
-function fillDates(doc: MemoryDoc, affected: Affected, date: string): void {
+/** Leave missing dates alone if filling them would push a correction over the limit. */
+function prepareChanges(before: MemoryDoc, doc: MemoryDoc, date: string, automaticUpdate: boolean): Affected {
+  const affected = diff(before, doc);
+  const updated: MemoryEntry[] = [];
+  const created: MemoryEntry[] = [];
   for (const id of affected.memories) {
     const memory = findMemory(doc, id);
     if (!memory) continue;
-    if (!memory.updated) memory.updated = date;
-    if (!memory.created) memory.created = memory.updated;
+    if (!memory.updated || (automaticUpdate && findMemory(before, id)?.updated === "")) {
+      updated.push(memory);
+      memory.updated = date;
+    }
+    if (!memory.created) {
+      created.push(memory);
+      memory.created = memory.updated;
+    }
   }
-  if (affected.decisions.length) {
-    for (const decision of doc.decisions) if (!decision.date) decision.date = date;
+  const undated = affected.decisions.length ? doc.decisions.filter((entry) => !entry.date) : [];
+  if (!updated.length && !created.length && !undated.length) return affected;
+  for (const decision of undated) decision.date = date;
+  if (exceedsStorage(before, contentBytes(doc))) {
+    for (const memory of updated) memory.updated = "";
+    for (const memory of created) memory.created = "";
+    for (const decision of undated) decision.date = "";
+    // The automatic update date may have been the only change.
+    if (updated.length) return diff(before, doc);
   }
+  return affected;
 }
 
 export interface MutationResult {
@@ -665,12 +670,11 @@ interface ApplyContext {
 interface ApplySummary {
   kind: EntryKind;
   entryId: string;
+  explicitDate?: boolean;
   replaced?: string[];
   reactivated?: string[];
   /** Skip the size limits (removes must always work). */
   skipLimits?: boolean;
-  /** Skip only the block budget (the change just moves a date; buildInjection trims the block). */
-  skipBlockLimit?: boolean;
 }
 
 function makeRow(
@@ -733,15 +737,14 @@ async function mutate(
       ...log.changes.filter((change) => change.kind === "memory").map((change) => change.entryId),
     ]);
     const summary = apply(doc, { log: log.changes, now, date, takenMemoryIds });
-    const affected = diff(before, doc);
+    const affected = prepareChanges(before, doc, date, action === "update" && !summary.explicitDate);
     const memory = summary.kind === "memory" ? (findMemory(doc, summary.entryId) ?? null) : null;
     const decision = summary.kind === "decision" ? (findDecision(doc, summary.entryId) ?? null) : null;
     const reactivated = summary.reactivated ?? [];
     if (!affected.memories.length && !affected.decisions.length) {
       return { change: null, memory, decision, doc, row: null, reactivated, hashBefore, hashAfter: hashBefore };
     }
-    fillDates(doc, affected, date);
-    if (!summary.skipLimits) checkLimits(before, doc, now, { block: !summary.skipBlockLimit, group });
+    if (!summary.skipLimits) checkLimits(before, doc, group, sources.skippedFiles);
 
     const subject =
       summary.kind === "memory"
@@ -841,7 +844,6 @@ export async function saveMemory(
         }
         titleChanged = title !== undefined && title !== target.title;
         descriptionKept = body !== undefined && body !== target.body && (description ?? target.description) === target.description;
-        const onlyDate = [title, description, input.type, body].every((value) => value === undefined);
         Object.assign(target, {
           title: title ?? target.title,
           description: description ?? target.description,
@@ -850,8 +852,7 @@ export async function saveMemory(
           updated: date,
           by: actor.by,
         });
-        // Saving it again unchanged only resets its date, like Still true in the panel.
-        return { kind: "memory", entryId: target.id, skipBlockLimit: onlyDate };
+        return { kind: "memory", entryId: target.id, explicitDate: input.date !== undefined };
       }
       if (title === undefined) throw new MemoryRefusal("A new memory needs a `title`.");
       if (description === undefined) {
@@ -1070,7 +1071,7 @@ export function markStillTrue(project: MemoryRef, actor: Actor, id: string): Pro
     const target = findMemory(doc, id);
     if (!target) throw new MemoryRefusal(`Memory "${id}" does not exist.`);
     target.updated = date;
-    return { kind: "memory", entryId: id, skipBlockLimit: true };
+    return { kind: "memory", entryId: id };
   });
 }
 
@@ -1169,7 +1170,6 @@ export async function amendFromRow(
     if (!target || target.kind !== edit.kind || target.entryId !== edit.id || target.undone) return null;
     if (target.action !== "add" && target.action !== "update") return null;
     const before = structuredClone(doc);
-    const now = new Date();
     let memory: MemoryEntry | null = null;
     let decision: DecisionEntry | null = null;
     if (edit.kind === "memory") {
@@ -1187,7 +1187,7 @@ export async function amendFromRow(
       decision = entry;
       target.after.decisions = target.after.decisions.map((item) => (item.id === entry.id ? structuredClone(entry) : item));
     }
-    checkLimits(before, doc, now);
+    checkLimits(before, doc);
     const entry = memory ?? decision!;
     target.title = entry.title;
     if (target.row) {
@@ -1301,13 +1301,14 @@ export async function tryGroupDraft(
   version?: string,
 ): Promise<{ draft: GroupDraft; item: GroupEntry; current: MemoryDoc }> {
   const clean = cleanGroupDraft(draft);
-  const current = await loadDoc(group);
+  const sources = await readSources(group);
+  const current = docFrom(group, sources);
   if (id !== undefined) checkVersion(current, id, version);
   const doc = structuredClone(current);
-  const now = new Date();
-  const item = applyDraft(doc, clean, today(now), id);
-  fillDates(doc, diff(current, doc), today(now));
-  checkLimits(current, doc, now, { group: true });
+  const date = today(new Date());
+  const item = applyDraft(doc, clean, date, id);
+  prepareChanges(current, doc, date, id !== undefined);
+  checkLimits(current, doc, true, sources.skippedFiles);
   return { draft: clean, item, current };
 }
 
@@ -1384,9 +1385,4 @@ export async function eraseGroupHistory(group: GroupRef, kind: EntryKind, id: st
     emitChange(group);
     return failed;
   });
-}
-
-/** Memory and folder sizes for the panel and tool results. */
-export function blockBytes(doc: MemoryDoc, now = new Date()): number {
-  return measureBlock(doc, now);
 }

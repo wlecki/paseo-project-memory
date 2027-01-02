@@ -185,9 +185,51 @@ try {
 assert(added > 20 && added < 35, `${added} notes fit`);
 const many = { groupId: "many", name: "Many" };
 for (let i = 0; i < 80; i += 1) await store.addGroupEntry(many, note(`Note ${i}`, { description: "d".repeat(200) }));
-assert(store.blockBytes(await store.loadDoc(many)) > 12 * 1024, "over the block limit of a project");
+assert((await store.loadDoc(many)).memories.length === 80, "the group stores all notes even when the index alone exceeds 12 KB");
 for (let i = 40; i < 80; i += 1) writeFileSync(path.join(store.groupFolder("full"), `memories/m${i}.md`), "y".repeat(2000));
 await store.removeEntry(full, user, "memory", "m1");
+
+{
+  const ref = { groupId: "undated", name: "Undated" };
+  const dir = store.groupFolder(ref.groupId);
+  mkdirSync(dir, { recursive: true });
+  const doc = await store.loadDoc(ref);
+  doc.decisions = Array.from({ length: 700 }, (_, i) => ({
+    id: `d${i + 1}`, title: "Keep one index", date: "", why: null, by: null,
+    details: "x".repeat(90), supersedes: [], supersededBy: null,
+  }));
+  doc.nextDecision = 701;
+  const file = path.join(dir, "decisions.md");
+  const original = format.renderDecisions(doc);
+  writeFileSync(file, original);
+  const version = () => store.loadDoc(ref).then((current: any) => entryVersion(store.groupEntryIn(current, "decision", "d1")));
+  const shrink = decision("Keep one index");
+  const preview = await store.tryGroupDraft(ref, shrink, "d1", await version());
+  assert.equal(readFileSync(file, "utf8"), original);
+  const saved = await edit(ref, "d1", shrink);
+  assert.deepEqual(preview.item.entry, saved.decision);
+  const smaller = readFileSync(file, "utf8");
+  assert(Buffer.byteLength(smaller) > 65536 && Buffer.byteLength(smaller) < Buffer.byteLength(original));
+  const grow = decision("Keep one index", { why: "x" });
+  await refuses(store.tryGroupDraft(ref, grow, "d1", await version()), /group is full/);
+  await refuses(edit(ref, "d1", grow), /group is full/);
+  assert.equal(readFileSync(file, "utf8"), smaller);
+}
+
+// A skipped file still occupies the last slot in the folder.
+{
+  const ref = { groupId: "skipped", name: "Skipped" };
+  const dir = path.join(store.groupFolder(ref.groupId), "memories");
+  mkdirSync(dir, { recursive: true });
+  for (let i = 1; i < 500; i++) writeFileSync(path.join(dir, `m${i}.md`), "Note");
+  writeFileSync(path.join(dir, "m500.md"), "x".repeat(256 * 1024 + 1));
+  const current = await store.loadDoc(ref);
+  assert.equal(current.memories.length, 499);
+  assert(store.contentBytes(current) < 65000);
+  await refuses(store.tryGroupDraft(ref, note("Extra")), /500 notes/);
+  await refuses(store.addGroupEntry(ref, note("Extra")), /500 notes/);
+  assert.equal(readdirSync(dir).length, 500);
+}
 
 // Erasing removes earlier texts of one entry and nothing else.
 const erase = { groupId: "erase", name: "Erase" };

@@ -10,6 +10,7 @@ const format = await import(root + "/server/format.ts");
 const usage = await import(root + "/server/usage.ts");
 const contribute = (await import(root + "/index.server.ts")).default;
 const rpcs = await import(root + "/shared/groups.ts");
+const { previewRpc } = await import(root + "/shared/memory.ts");
 checkDataRoot(store.DATA_ROOT);
 
 const handlers = new Map<string, any>();
@@ -24,6 +25,7 @@ const list = ["shop", "blog", "docs"].map((name) => (
   { projectId: `p_${name}`, projectKey: `remote:example.com/example/${name}`, projectDisplayName: name, projectRootPath: `/work/${name}` }
 ));
 const paseo: any = {
+  agents: { ref: () => ({ timeline: { append: async () => {} } }), list: async () => ({ entries: [], pageInfo: { hasMore: false } }) },
   projects: { list: async () => ({ projects: list }) },
   workspaces: { ref: (id: string) => ({ refresh: async () => list.find((item) => `ws_${item.projectId.slice(2)}` === id) ?? null }) },
 };
@@ -120,7 +122,14 @@ assert.equal((await call(rpcs.createGroupRpc, { id: ref.groupId, name: ref.name,
     writeNotes(count);
     for (const policy of ["careful", "liberal"]) {
       savePolicy = policy;
-      const { fit } = (await group()).notes;
+      const { notes: { fit }, budget } = await group();
+      const injected = (await open("shop")).appendSystemPrompt.join("\n\n");
+      assert.equal(budget.usedBytes, Buffer.byteLength(injected));
+      assert.equal(budget.storedBytes, store.contentBytes(await store.loadDoc(own)));
+      assert.equal(budget.omitted, 14 - fit.shown);
+      if (count === 80) {
+        assert.match(injected, /14 shared (?:group )?notes,? not shown.*project_memory_read/);
+      }
       assert.deepEqual(fit, { shown: await listed(), total: 14 }, `${count} own notes, ${policy}`);
       shown.set(`${count} ${policy}`, fit.shown);
     }
@@ -128,6 +137,25 @@ assert.equal((await call(rpcs.createGroupRpc, { id: ref.groupId, name: ref.name,
   const some = shown.get("55 careful")!;
   assert(shown.get("0 careful") === 14 && some > 0 && some < 14 && shown.get("80 careful") === 0, `all, some, none: ${JSON.stringify([...shown])}`);
   assert.notEqual(shown.get("52 careful"), shown.get("52 liberal"), "the policy's own length counts");
+
+  // Compare a real save reply with the next session, with and without room for shared notes.
+  const agent = { id: "agent", workspaceId: "ws_shop", provider: "claude", title: null };
+  for (const count of [52, 80]) {
+    for (const policy of ["careful", "liberal"]) {
+      writeNotes(count);
+      savePolicy = policy;
+      const save = (await open("shop")).tools.find((item: any) => item.name === "project_memory_save");
+      const saved = await save.execute({ kind: "memory", title: "Check totals", type: "context", description: "Include shared notes" }, { agent, paseo });
+      assert(!saved.isError, saved.text);
+      const prompt = (await open("shop")).appendSystemPrompt;
+      const preview = await call(previewRpc, { workspaceId: agent.workspaceId, projectKey: own.key });
+      assert.deepEqual(preview.prompt, prompt);
+      assert.deepEqual(preview.budget, (await group()).budget);
+      const bytes = Buffer.byteLength(prompt.join("\n\n"));
+      assert.equal(preview.budget.usedBytes, bytes);
+      assert(saved.text.includes(`Prompt (${policy}) ${bytes}/12288 bytes. Stored ${preview.budget.storedBytes}/65536 bytes.`), saved.text);
+    }
+  }
   savePolicy = "careful";
 
   // Too big to load: the hook adds one line instead, which leaves the group its full size.

@@ -5,7 +5,6 @@ import type { PluginSubscriptionContext } from "@getpaseo/plugin/server";
 import type { PaseoApi } from "@getpaseo/client";
 import {
   DECISION_ID_PATTERN,
-  INJECT_BUDGET_BYTES,
   type DecisionEntry,
   type EntryKind,
   type MemoryEntry,
@@ -22,18 +21,18 @@ import {
 import { isMemoryFileId, sortDecisions, sortMemories } from "./format";
 import { PROJECT_CHANGED, groupHashOf, loadGroup, loadedGroup } from "./group-load";
 import { watchWorkspaceGroup } from "./group-watch";
-import { loadForSession, sessionPrompt } from "./hook";
+import { loadForSession } from "./hook";
+import { memoryBudget, sessionPrompt } from "./session-prompt";
 import { contentHash, oldNoteIds, staleStatusIds, unconfirmedStatusIds } from "./prompt";
 import { readText } from "./read";
 import { openSessions } from "./refresh";
 import { cwdAllowed, hookEnabledFor } from "./rollout";
-import { NoProjectError, resolveCurrentProject, resolveForRead, resolveProject, workspaceDirectory } from "./project";
+import { NoProjectError, resolveCurrentProject, resolveForRead, resolveProject, stillCurrent, workspaceDirectory, workspaceHint } from "./project";
 import { findSplit } from "./split";
 import { readSavePolicy, type MemorySettingsHandle } from "./settings";
 import {
   MemoryRefusal,
   amendFromRow,
-  blockBytes,
   loadDoc,
   markStillTrue,
   onProjectChange,
@@ -81,6 +80,7 @@ async function projectSeen(paseo: PaseoApi, workspaceId: string, seenKey: string
 export async function handleGet(
   { workspaceId }: RpcInput<typeof getMemoryRpc>,
   { paseo }: HandlerContext,
+  settings?: MemorySettingsHandle,
 ): Promise<RpcOutput<typeof getMemoryRpc>> {
   return userFacing(async () => {
     // A workspace without a project is an answer, so the panel can replace what it showed before.
@@ -90,19 +90,26 @@ export async function handleGet(
     });
     if (project instanceof NoProjectError) return { unavailable: project.reason };
     const doc = await loadDoc(project);
-    const split = await findSplit(project, workspaceId, doc);
+    const hookEnabled = hookEnabledFor(project.key) && cwdAllowed(await workspaceDirectory(paseo, workspaceId));
+    // The group query returns the joined prompt size. Project edits never wait for shared files.
+    const [split, recent, policy] = await Promise.all([
+      findSplit(project, workspaceId, doc),
+      readRecent(project),
+      settings && hookEnabled ? readSavePolicy(settings) : "careful" as const,
+    ]);
+    if (!stillCurrent(workspaceId, project)) throw new Error(PROJECT_CHANGED);
     const now = new Date();
     return {
       project: { key: project.key, name: project.name, folder: projectFolder(project) },
       split,
       memories: sortMemories(doc.memories),
       decisions: sortDecisions(doc.decisions),
-      recent: await readRecent(project),
-      budget: { usedBytes: blockBytes(doc, now), limitBytes: INJECT_BUDGET_BYTES },
+      recent,
+      budget: memoryBudget(doc, hookEnabled ? sessionPrompt(doc, { status: "none" }, policy, now, workspaceHint(workspaceId)) : null),
       staleStatus: staleStatusIds(doc, now),
       unconfirmedStatus: unconfirmedStatusIds(doc, now),
       oldNotes: oldNoteIds(doc, now),
-      hookEnabled: hookEnabledFor(project.key),
+      hookEnabled,
     };
   });
 }
@@ -110,11 +117,12 @@ export async function handleGet(
 /** What agents in this project see. It uses the same functions as the session hook and the read tool. */
 export function makePreviewHandler(settings: MemorySettingsHandle) {
   return async (
-    { workspaceId }: RpcInput<typeof previewRpc>,
+    { workspaceId, projectKey }: RpcInput<typeof previewRpc>,
     { paseo }: HandlerContext,
   ): Promise<RpcOutput<typeof previewRpc>> => {
     const project = await resolveForRead(paseo, workspaceId);
-    const nothing = { projectName: project.name, loadError: null, prompt: [], entries: [], fixedBytes: 0, leftOut: [], toolsText: "" };
+    if (projectKey !== undefined && projectKey !== project.key) throw new Error(PROJECT_CHANGED);
+    const nothing = { projectKey: project.key, projectName: project.name, loadError: null, prompt: [], entries: [], fixedBytes: 0, leftOut: [], toolsText: "" };
     if (!hookEnabledFor(project.key) || !cwdAllowed(await workspaceDirectory(paseo, workspaceId))) {
       return { ...nothing, leftOutByRollout: true, sessions: [] };
     }
@@ -132,14 +140,18 @@ export function makePreviewHandler(settings: MemorySettingsHandle) {
       console.error("[project-memory] listing open sessions failed", error);
       return null;
     });
+    if (!stillCurrent(workspaceId, project)) throw new Error(PROJECT_CHANGED);
     if (loaded instanceof Error && !(loaded instanceof MemoryRefusal)) {
       return { ...nothing, leftOutByRollout: false, loadError: loaded.message, sessions };
     }
     const now = new Date();
-    const { parts, ...sizes } = sessionPrompt(loaded, group, policy, now);
+    const prompt = sessionPrompt(loaded, group, policy, now, workspaceHint(workspaceId));
+    const { parts, ...sizes } = prompt;
     const refused = loaded instanceof MemoryRefusal;
     return {
       projectName: project.name,
+      projectKey: project.key,
+      ...(!refused && { budget: memoryBudget(loaded, prompt) }),
       leftOutByRollout: false,
       loadError: refused ? loaded.message : null,
       prompt: parts,

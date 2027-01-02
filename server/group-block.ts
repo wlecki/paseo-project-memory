@@ -8,7 +8,7 @@ import {
   type MemoryGroup,
 } from "../shared/groups";
 import { oneLine, sortDecisions, sortMemories, truncate, type MemoryDoc } from "./format";
-import { groupIndexLine } from "./group-render";
+import { groupIndexRow } from "./group-render";
 import { GROUP_EMPTY, GROUP_RULES } from "./group-text";
 import type { Block } from "./prompt";
 
@@ -23,6 +23,7 @@ interface GroupLine {
   date: string;
   number: number;
   text: string;
+  shortened: boolean;
   /** UTF-8 size with the newline before it. */
   bytes: number;
 }
@@ -39,8 +40,8 @@ function groupLines(group: GroupInfo, doc: MemoryDoc, now: Date): GroupLine[] {
   const ref = { groupId: group.id, name: group.name };
   const line = (heading: Heading, item: GroupEntry, date: string): GroupLine => {
     const { id } = item.entry;
-    const text = groupIndexLine(ref, item, now);
-    return { heading, kind: item.kind, id: groupEntryRef(group.id, id), date, number: Number(id.slice(1)), text, bytes: lineBytes(text) };
+    const { text, shortened } = groupIndexRow(ref, item, now);
+    return { heading, kind: item.kind, id: groupEntryRef(group.id, id), date, number: Number(id.slice(1)), text, shortened, bytes: lineBytes(text) };
   };
   return [
     ...sortDecisions(doc.decisions).map((entry) => line("Decisions:", { kind: "decision", entry }, entry.date)),
@@ -113,7 +114,7 @@ export function buildGroupSection(group: GroupInfo, doc: MemoryDoc, room: number
     if (line.heading !== heading) out.push(line.heading);
     heading = line.heading;
     out.push(line.text);
-    entries.push({ id: line.id, kind: line.kind, reason: "shared", bytes: line.bytes });
+    entries.push({ id: line.id, kind: line.kind, reason: "shared", bytes: line.bytes, ...(line.shortened && { shortened: true }) });
   }
   if (leftOut.length) out.push(moreLine(leftOut.length));
   const text = out.join("\n");

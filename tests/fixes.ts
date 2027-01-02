@@ -141,11 +141,11 @@ const lastLog = () => JSON.parse(readFileSync(folder + "/changes.json", "utf8"))
   for (let i = 1; i <= 20; i++) decisions.push(`## [d${i}] ${"決定".repeat(100)} ${i}`, `- date: 2026-01-${String(i).padStart(2, "0")}`, "");
   writeFileSync(f + "/decisions.md", decisions.join("\n"));
   const doc = await store.loadDoc(p2);
-  ok(prompt.measureBlock(doc, new Date()) > BUDGET, "hand edits put the block over budget");
+  ok(prompt.buildBlock(doc, "careful", new Date()).entries.some((e: any) => e.reason === "status-short"), "hand edits shorten the status bodies");
   for (const policy of ["careful", "liberal"]) {
     const block = prompt.buildInjection(doc, policy, new Date());
     ok(Buffer.byteLength(block, "utf8") <= BUDGET, `${policy} block within budget in bytes (${Buffer.byteLength(block, "utf8")})`);
-    ok(block.endsWith("\n[cut to fit the memory budget]") && !block.includes("�"), `${policy} block cut cleanly`);
+    ok(block.endsWith("The project_memory_save description has the rest.") && !block.includes("�"), `${policy} block cut cleanly`);
   }
   const statusPart = prompt.buildInjection(doc, "careful", new Date()).split("### [fresh-0]")[1].split("\n")[2];
   ok(Buffer.byteLength(statusPart, "utf8") <= 1536 && statusPart.endsWith(" (cut, read it for the rest)"), "status body cut in bytes, with a note");
@@ -167,15 +167,15 @@ const lastLog = () => JSON.parse(readFileSync(folder + "/changes.json", "utf8"))
     try { await store.saveMemory(p3, user, { title: `Topic ${uniq(i)}`, description: `${uniq(i)} `.repeat(14).trim().slice(0, 158), type: "context", force: true }); }
     catch { refused = true; }
   }
-  ok(refused, "filled to the budget");
+  ok(!refused, "all eighty notes saved");
   const r = await store.markStillTrue(p3, user, "stale-a").then(() => "ok", (e: any) => e.message);
   const doc = await store.loadDoc(p3);
   ok(r === "ok" && store.findMemory(doc, "stale-a").updated === format.today(), "still true works over budget: " + r);
-  ok(prompt.measureBlock(doc, new Date()) > BUDGET && Buffer.byteLength(prompt.buildInjection(doc, "liberal", new Date()), "utf8") <= BUDGET, "block measured over, injected within");
+  ok(prompt.buildBlock(doc, "liberal", new Date()).entries.some((e: any) => e.reason === "status-collapsed") && Buffer.byteLength(prompt.buildInjection(doc, "liberal", new Date()), "utf8") <= BUDGET, "status collapsed, injection fits");
   const u = await store.saveMemory(p3, user, { updates: "stale-b" }).then(() => "ok", (e: any) => e.message);
   ok(u === "ok", "updates-only save works over budget: " + u);
   const g = await store.saveMemory(p3, user, { updates: "stale-b", body: "long body line\n".repeat(110) }).then(() => "ok", (e: any) => e.message);
-  ok(/Memory is full/.test(g), "a real growing update is still refused");
+  ok(g === "ok", "a growing update is saved too");
 }
 
 // --- 3. read result includes the policy

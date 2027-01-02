@@ -247,8 +247,8 @@ ok(block.split("\n")[1] === "Titles are not the whole entry. Entries marked (+ d
 ok(block.includes("Save policy: careful. Save decisions the user settles, facts you verified, the state of unfinished work when you stop, and gotchas you actually hit. Update an entry (`updates: <id>`) instead of adding a similar one. Subagents can only read.") && !block.includes("liberal"), "careful policy line says what it means");
 const lib = prompt.buildInjection(doc, "liberal", now);
 ok(lib.includes("Save policy: liberal. Save anything you judge useful for future agents in this project. Update an entry") && !lib.includes("only if verified"), "liberal policy line");
-ok(prompt.measureBlock(doc, now) === Math.max(Buffer.byteLength(block), Buffer.byteLength(lib)), "measure = max of policies");
 const snap2 = await handlers.handleGet({ workspaceId: "ws1" }, { paseo });
+ok(snap2.budget.usedBytes === Buffer.byteLength(block) && snap2.budget.storedBytes === store.contentBytes(doc), "snapshot measures the selected policy and storage separately");
 ok(snap2.staleStatus.includes("old-migration") && snap2.staleStatus.includes("edge-seven") && !snap2.staleStatus.includes("current-refactor"), "staleStatus in snapshot");
 ok(snap2.unconfirmedStatus.includes("old-migration") && snap2.unconfirmedStatus.includes("edge-seven") && !snap2.unconfirmedStatus.includes("edge-six"), "unconfirmedStatus in snapshot");
 {

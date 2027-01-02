@@ -9,7 +9,7 @@ export const TIMELINE_VERSION = 2;
 // Limits (see DESIGN.md).
 /** The always-loaded block may not grow past this many bytes (UTF-8). */
 export const INJECT_BUDGET_BYTES = 12 * 1024;
-/** Every file of a project's memory folder together. */
+/** Serialized Markdown in one project or group. */
 export const PROJECT_MAX_BYTES = 64 * 1024;
 export const MEMORY_TITLE_MAX = 80;
 export const MEMORY_DESCRIPTION_MAX = 200;
@@ -20,7 +20,7 @@ export const DECISION_DETAILS_MAX = 1024;
 /** Status memories updated less than this many days ago are fresh. */
 export const FRESH_STATUS_DAYS = 7;
 /**
- * Status memories up to this many days old are unconfirmed: still shown in full, with a note to
+ * Status memories up to this many days old are unconfirmed: eligible for expansion, with a note to
  * check them. Older ones are stale and only listed in the index.
  */
 export const STALE_STATUS_DAYS = 30;
@@ -124,6 +124,16 @@ export const projectInfo = z.object({
 });
 export type ProjectInfo = z.infer<typeof projectInfo>;
 
+export const memoryBudget = z.object({
+  usedBytes: z.number(),
+  limitBytes: z.number(),
+  storedBytes: z.number(),
+  storageLimitBytes: z.number(),
+  shortened: z.number(),
+  omitted: z.number(),
+});
+export type MemoryBudget = z.infer<typeof memoryBudget>;
+
 export const memorySnapshot = z.object({
   project: projectInfo,
   split: z.object({ count: z.number().int().positive(), folder: z.string() }).nullish(),
@@ -133,11 +143,12 @@ export const memorySnapshot = z.object({
   decisions: z.array(decisionEntry),
   /** Newest first. */
   recent: z.array(memoryChange),
-  budget: z.object({ usedBytes: z.number(), limitBytes: z.number() }),
+  /** Project only. The group query supplies the combined size for members. */
+  budget: memoryBudget,
   /** Ids of status memories FRESH_STATUS_DAYS or more old (or without a date), for the Review list. */
   staleStatus: z.array(memoryId),
   /**
-   * The part of `staleStatus` that is not older than STALE_STATUS_DAYS: still shown in full to
+   * The part of `staleStatus` that is not older than STALE_STATUS_DAYS: still eligible for expansion for
    * agents, but not confirmed for a while. The rest of `staleStatus` is stale.
    */
   unconfirmedStatus: z.array(memoryId).default([]),
@@ -173,6 +184,9 @@ export const blockReason = z.enum([
   "status-full",
   /** Recent status, cut at FRESH_STATUS_INJECT_MAX. */
   "status-cut",
+  "status-short",
+  "status-collapsed",
+  "index-compact",
   /** A line in the memory index. */
   "index",
   /** One of the newest decisions, with its why if it has one. */
@@ -193,7 +207,7 @@ const leftOutEntry = z.object({
 });
 export type LeftOutEntry = z.infer<typeof leftOutEntry>;
 
-const blockEntry = leftOutEntry.extend({ reason: blockReason, bytes: z.number() });
+const blockEntry = leftOutEntry.extend({ reason: blockReason, bytes: z.number(), shortened: z.boolean().optional() });
 export type BlockEntry = z.infer<typeof blockEntry>;
 
 /**
@@ -215,6 +229,8 @@ export type OpenSession = z.infer<typeof openSession>;
 /** What agents in a workspace's project see. */
 export const memoryPreview = z.object({
   projectName: z.string(),
+  projectKey: z.string(),
+  budget: memoryBudget.optional(),
   /** True when rollout.json leaves the project out. Agents get nothing, so the rest is empty. */
   leftOutByRollout: z.boolean(),
   /**
@@ -224,7 +240,7 @@ export const memoryPreview = z.object({
   loadError: z.string().nullable(),
   /** The texts a new session gets in its system prompt, one per part. */
   prompt: z.array(z.string()),
-  /** Entries in the prompt, in order. Their bytes plus `fixedBytes` are the UTF-8 size of all parts. */
+  /** Entries in the prompt, in order. Their bytes plus `fixedBytes` include the blank line between parts. */
   entries: z.array(blockEntry),
   fixedBytes: z.number(),
   /** Entries left out of the prompt for space. */
@@ -236,9 +252,15 @@ export const memoryPreview = z.object({
 });
 export type MemoryPreview = z.infer<typeof memoryPreview>;
 
+/**
+ * The key of the project whose notes the client showed when the user opened the preview or made a change. The server
+ * refuses the change when the workspace's project has another key by then. Older clients send none.
+ */
+const seenProjectKey = z.string().min(1).max(4096).optional();
+
 export const previewRpc = defineRpc({
   name: "memory.preview",
-  input: z.object({ workspaceId }),
+  input: z.object({ workspaceId, projectKey: seenProjectKey }),
   output: memoryPreview,
 });
 
@@ -247,12 +269,6 @@ export const getMemoryRpc = defineRpc({
   input: z.object({ workspaceId }),
   output: memoryState,
 });
-
-/**
- * The key of the project whose notes the client showed when the user made a change. The server
- * refuses the change when the workspace's project has another key by then. Older clients send none.
- */
-const seenProjectKey = z.string().min(1).max(4096).optional();
 
 export const updateMemoryRpc = defineRpc({
   name: "memory.update-memory",

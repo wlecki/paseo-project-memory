@@ -57,7 +57,7 @@ import { makeShortcutWatcher } from "./server/shortcut";
 
 export default function contribute(server: PluginServerContext) {
   const settings = server.registerSettings(memorySettings);
-  server.handle(getMemoryRpc, handleGet);
+  server.handle(getMemoryRpc, (input, context) => handleGet(input, context, settings));
   server.handle(previewRpc, makePreviewHandler(settings));
   server.handle(updateMemoryRpc, handleUpdateMemory);
   server.handle(updateDecisionRpc, handleUpdateDecision);

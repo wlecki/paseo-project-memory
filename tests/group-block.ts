@@ -1,5 +1,5 @@
 // The group section: its text and sizes, then through the session hook, where a broken, slow or
-// full group must never change the project's own part.
+// full group must never cost the project an entry.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -32,6 +32,7 @@ checkDataRoot(store.DATA_ROOT);
 const { buildGroupSection, groupContentHash } = await import(root + "/server/group-block.ts");
 const { GROUP_RULES, GROUP_EMPTY } = await import(root + "/server/group-text.ts");
 const { buildBlock } = await import(root + "/server/prompt.ts");
+const { sessionPrompt, memoryBudget } = await import(root + "/server/session-prompt.ts");
 const { GROUPS_FILE } = await import(root + "/server/groups.ts");
 const { loadGroup, groupHashOf } = await import(root + "/server/group-load.ts");
 const { registerSessionHook } = await import(root + "/server/hook.ts");
@@ -107,6 +108,7 @@ const emptyText = `# Group memory: Example sites\nAbout: Small sites built on th
     [note(1, "gotcha", "2026-09-01", "t".repeat(90), "d".repeat(250), { body: "x", applies: "some sites" }), note(2, "context", "2026-10-25", "Fresh", "")],
     [decision(1, "2026-01-01", "T".repeat(200), "w".repeat(200), { details: "x", applies: "new theme" }), decision(2, "", "No date", null)],
   );
+  assert.deepEqual(build(old).entries.filter((e: any) => e.shortened).map((e: any) => e.id), ["example-sites/d1", "example-sites/m1"]);
   const lines = build(old).text.split("\n").filter((line: string) => line.startsWith("- "));
   assert.deepEqual(lines, [
     `- [example-sites/d1] 2026-01-01: ${"T".repeat(139)}… (why: ${"w".repeat(159)}…) (applies to: new theme) (+ details)`,
@@ -192,6 +194,52 @@ for (const d of [example, mixed(9), full]) {
   assert.equal(edit((d) => { d.memories.reverse(); d.memories[0].updated = "2027-01-19"; d.memories[0].body = "Other text."; }), base);
 }
 
+// Too full for the two-line pointer: the line under the heading counts the group's notes instead.
+const READ_HINT = "Titles are not the whole entry. Entries marked (+ details) have more to read: before you work on their topic, read them with project_memory_read.";
+const hiddenHint = (count: number) =>
+  `Before you work on a topic, read its (+ details) entries by id. ${count} shared group ${count === 1 ? "note" : "notes"} not shown: call project_memory_read without args.`;
+const withHint = (text: string, count: number) => text.replace(READ_HINT, hiddenHint(count));
+{
+  const none = { status: "none" };
+  const ready = (d: any) => ({ status: "ready", group, doc: d });
+  const notes = (count: number) => doc(Array.from({ length: count }, (_, i) => note(i + 1, "context", day(i % 300), `Note ${i}`, "x")));
+  // The heading takes up all but `spare` bytes. The note repeats the line, which must stay as it is.
+  const project = (spare: number) => {
+    const d = { ...doc([note(1, "context", "2027-01-11", "Read hint", READ_HINT, { body: "More." })], [decision(1, "2027-01-10", "Use tags", "short")]), name: "" };
+    d.name = "x".repeat(BUDGET - spare - bytes(buildBlock(d, "careful", now).text));
+    return d;
+  };
+  for (const count of [1, 9, 10, 450, 50_000]) {
+    const d = notes(count);
+    const pointer = `# Group memory: Example sites\n${count} shared notes, not shown for space; call project_memory_read for them.`;
+    for (const spare of [0, 1, 2, 50, bytes(pointer) + 1, bytes(pointer) + 2]) {
+      const own = project(spare);
+      const before = sessionPrompt(own, none, "careful", now);
+      const got = sessionPrompt(own, ready(d), "careful", now);
+      const joined = got.parts.join("\n\n");
+      const size = bytes(joined);
+      assert.equal(bytes(before.parts[0]), BUDGET - spare);
+      assert(size <= BUDGET, `${count} notes, ${spare} spare: ${size}`);
+      if (spare === bytes(pointer) + 2) assert.deepEqual(got.parts, [before.parts[0], pointer]);
+      else {
+        assert.deepEqual(got.parts, [withHint(before.parts[0], count)]);
+        assert(got.parts[0].includes(`Read hint: ${READ_HINT}`), "only the line under the heading changes");
+        assert(size <= bytes(before.parts[0]), "the new line is never longer");
+      }
+      assert.deepEqual(got.entries, before.entries);
+      assert.deepEqual(got.leftOut.length, count);
+      assert.equal(got.entries.reduce((sum: number, e: any) => sum + e.bytes, got.fixedBytes), size, "sizes add up");
+      assert.equal(memoryBudget(own, got).usedBytes, size);
+    }
+  }
+  // Nothing to count: no group, an empty one, or one that didn't load.
+  const own = project(0);
+  const before = sessionPrompt(own, none, "careful", now);
+  for (const load of [ready(doc()), { status: "failed", group, reason: "x" }, { status: "unclear" }]) {
+    assert.deepEqual(sessionPrompt(own, load, "careful", now), before);
+  }
+}
+
 // --- through the session hook
 
 const KEY = "host:srv_example:/work/shop";
@@ -243,7 +291,10 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 30));
 // Without groups: one part, nothing created, no project list in the background.
 for (const sample of Object.values(samples)) writeSample(sample);
 await store.saveMemory({ key: KEY, name: "shop" }, { agentId: null, agentTitle: null, by: "user" }, { title: "One", description: "Two", type: "context" });
-const names = [...Object.keys(samples), "shop"];
+// An exact fit leaves no space for a group part, even its empty-state message.
+const empty = format.emptyDoc("", "test:exact");
+ids.exact = { id: "prj_exact", key: empty.key, name: "x".repeat(BUDGET - bytes(buildBlock(empty, "careful", new Date()).text)) };
+const names = [...Object.keys(samples), "shop", "exact"];
 const alone: Record<string, string> = {};
 for (const name of names) {
   const got = await parts(name);
@@ -255,18 +306,19 @@ assert.equal(listed.length, 1, "only resolveProject asked");
 assert(!existsSync(GROUPS_FILE) && !existsSync(path.join(store.DATA_ROOT, "groups")));
 assert.deepEqual(counted, []);
 
-// With a group: the project's part is the same at every size, and the total stays in the budget.
+// With a group: the project keeps every entry at every size, and the total stays in the budget.
 writeGroups({ ...group, members: members(...names) });
 for (const [label, d] of Object.entries({ example, full })) {
   writeGroupDoc(d);
   for (const name of names) {
     const got = await parts(name);
-    assert.equal(got[0], alone[name], `${name}, ${label}: project part unchanged`);
-    assert(got.length === 1 || bytes(got.join("\n\n")) <= BUDGET, `${name}, ${label}: total`);
+    const count = d.memories.length + d.decisions.length;
+    assert.equal(got[0], got.length === 1 ? withHint(alone[name], count) : alone[name], `${name}, ${label}: project part`);
+    assert(bytes(got.join("\n\n")) <= BUDGET, `${name}, ${label}: total`);
     assert(got.length < 3 && got[1] !== "");
     if (name === "shop") assert(got[1].startsWith("# Group memory: Example sites\n"));
     if (name === "shop" && label === "example") assert.equal(got[1], text);
-    if (name === "hugeName") assert.equal(got.length, 1, "no room, no group part");
+    if (name === "exact") assert.equal(got.length, 1, "no room, no group part");
   }
 }
 // A full group doesn't get in the way of a save.
@@ -298,7 +350,7 @@ counted.length = 0;
 await open("shop");
 assert.deepEqual(counted, ["example-sites"]);
 for (const extra of [{ reason: "refresh" }, { reason: "resume" }, { reason: "import" }, { background: true }, { provider: "copilot" }]) await open("shop", extra);
-await open("hugeName");
+await open("exact");
 await open("blog");
 assert.deepEqual(counted, ["example-sites"]);
 paseo.providers = { snapshot: async () => ({ entries: [{ provider: "writer", extends: "pi" }] }) };
@@ -330,7 +382,7 @@ rmSync(groupDir, { recursive: true });
 // A group without entries: its sentence, no usage count, and the project's part as before.
 await failing("no folder", [alone.shop, emptyText], null);
 assert(!existsSync(groupDir), "nothing is written for it");
-assert.equal((await parts("hugeName")).length, 1, "no room for it, so no part");
+assert.deepEqual(await parts("exact"), [alone.exact], "no room for it, so no part");
 assert.equal((await parts("blog")).length, 1, "a project outside the group gets nothing");
 {
   const shop = { key: KEY, name: "shop", projectId: "prj_shop" };

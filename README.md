@@ -32,6 +32,29 @@ Needs Paseo 0.17.5 or newer. Codex agents need Codex 0.121 or newer.
 
 </details>
 
+## What fits in a session
+
+Every workspace in a project shares the same notes and decisions. If a project has several
+repositories, an agent can start with more detail about work in its own checkout. A matching
+folder name helps choose which recent status notes to expand. With no clear match, the newest
+notes come first.
+
+The Memory panel shows two sizes.
+
+- **Always loaded** shows how much memory a new session gets in this workspace. The 12 KB
+  includes any group notes. While they load, the meter says **Project only**. When space runs
+  short, the plugin shortens status bodies first, then moves them to the index. It can also
+  hide decision reasons, shorten index lines and leave out lower priority entries.
+  **What agents see** shows the text, which entries got shorter and which didn't fit.
+- **Stored** counts the project's Markdown against 64 KB. A full prompt doesn't block saves
+  or change the files. A save that would grow the project past 64 KB fails. You can still
+  make a smaller edit or remove a note.
+
+Agents can call `project_memory_read` without arguments for the full index, search with
+`project_memory_read({ query: "migration" })` and open a result with
+`project_memory_read({ id: "catalog-migration" })`. This works even if the prompt left out
+the whole entry. If no shared notes fit, the prompt still tells agents how many they can read.
+
 ## Good to know
 
 - Notes are Markdown files in `~/.paseo/plugin-data/project-memory/` on the daemon's machine (`PASEO_HOME` replaces `~/.paseo`). You can edit them by hand.

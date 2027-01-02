@@ -168,20 +168,10 @@ export function loadedGroup(load: GroupLoad): LoadedGroup | null {
   return { id, name, doc: load.status === "ready" ? load.doc : null };
 }
 
-/**
- * The project's own group, matched again on every call. This is the only way the tools get group
- * entries, so an id from an agent never decides which folder is read.
- */
-export async function loadGroupOf(paseo: PaseoApi, project: ProjectRef): Promise<LoadedGroup | null> {
-  const load = await loadGroup(paseo, project);
-  if (load.status === "failed") console.error(`[project-memory] could not load group memory: ${load.reason}`);
-  return loadedGroup(load);
-}
-
 export const PROJECT_CHANGED = "Paseo reports another project for this workspace than a moment ago, so nothing was read. Try again.";
 
 /**
- * loadGroupOf for a read on request. Refuses when Paseo says meanwhile that the project has another
+ * Always look up the project's own group on a read. Refuses when Paseo says meanwhile that the project has another
  * key or isn't listed: what the caller read for the old key isn't this project's then.
  */
 export async function loadGroupToRead(paseo: PaseoApi, project: ProjectRef): Promise<LoadedGroup | null> {

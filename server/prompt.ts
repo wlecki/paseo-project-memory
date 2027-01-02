@@ -33,7 +33,7 @@ import {
 
 /**
  * How current a status memory is. Fresh: updated less than FRESH_STATUS_DAYS ago. Unconfirmed:
- * up to STALE_STATUS_DAYS old, still shown in full. Stale: older, or without a readable date.
+ * up to STALE_STATUS_DAYS old, still eligible for expansion. Stale: older, or without a readable date.
  */
 export type StatusAge = "fresh" | "unconfirmed" | "stale";
 
@@ -64,13 +64,13 @@ export function unconfirmedStatusIds(doc: MemoryDoc, now: Date): string[] {
     .map((memory) => memory.id);
 }
 
-/** The status memories shown in full in the block: newest first, fresh before unconfirmed. */
-export function statusInFull(doc: MemoryDoc, now: Date): MemoryEntry[] {
-  const sorted = sortMemories(doc.memories);
-  return [
-    ...sorted.filter((memory) => statusAge(memory, now) === "fresh"),
-    ...sorted.filter((memory) => statusAge(memory, now) === "unconfirmed"),
-  ].slice(0, FRESH_STATUS_MAX);
+/** Match a complete folder name, allowing spaces in place of slug separators. */
+function matchesWorkspace(memory: MemoryEntry, hint?: string): boolean {
+  if (!hint) return false;
+  const words = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const phrase = words(hint);
+  return phrase.length >= 3 && /\p{L}/u.test(phrase) &&
+    [memory.id, memory.title, memory.description].some((field) => ` ${words(field)} `.includes(` ${phrase} `));
 }
 
 function ageText(memory: MemoryEntry, now: Date): string {
@@ -168,6 +168,31 @@ const TYPE_HEADINGS: Array<[MemoryType, string]> = [
 export const DETAILS_MARKER = " (+ details)";
 /** End of a status body cut in the block. */
 const BODY_CUT = " (cut, read it for the rest)";
+/** The line under the block's heading. */
+const READ_HINT =
+  "Titles are not the whole entry. Entries marked (+ details) have more to read: before you work on " +
+  "their topic, read them with project_memory_read.";
+
+/**
+ * Use when the project block leaves no room for its group. Replaces the line under the heading
+ * with one that also counts the group's notes. The new line is never longer, so the block still
+ * fits and keeps all its entries.
+ */
+export function withHiddenGroup<T extends Pick<Block, "text" | "fixedBytes">>(block: T, count: number): T {
+  const start = block.text.indexOf("\n") + 1;
+  if (!block.text.startsWith(READ_HINT, start)) return block;
+  const hint =
+    "Before you work on a topic, read its (+ details) entries by id. " +
+    `${count} shared group ${count === 1 ? "note" : "notes"} not shown: call project_memory_read without args.`;
+  const saved = bytes(READ_HINT) - bytes(hint);
+  if (saved < 0) return block;
+  return {
+    ...block,
+    text: block.text.slice(0, start) + hint + block.text.slice(start + READ_HINT.length),
+    fixedBytes: block.fixedBytes - saved,
+  };
+}
+
 /** Line before the title-only lines for older decisions. */
 const TAIL_HEADING = "Older decisions, titles only (read one for its why):";
 
@@ -185,283 +210,249 @@ export function oldNoteIds(doc: MemoryDoc, now: Date): string[] {
     .map((memory) => memory.id);
 }
 
-/** An entry the block can show, with the reason it's listed if it is. */
-type Candidate = Omit<BlockEntry, "bytes">;
-
-/** One piece of the block's text. Without an entry it's fixed text. */
-interface Line {
-  text: string;
-  entry?: Candidate;
-}
-
-/** A decision line in the block, with its why on the next line when it has one. */
-interface DecisionLine {
-  entry: Candidate;
-  line: string;
-  why: string | null;
-}
-
-interface IndexLine {
-  entry: Candidate;
-  type: MemoryType;
-  updated: string;
-  line: string;
-}
-
-interface BlockParts {
-  /** Every entry that could be shown, in the order it would be. */
-  candidates: Candidate[];
-  head: string[];
-  status: Line[];
-  /** Index lines, in the order they are shown. */
-  index: IndexLine[];
-  /** Index lines dropped to fit the budget. */
-  indexDropped: number;
-  /** The newest active decisions, newest first. */
-  decisions: DecisionLine[];
-  /** Title-only lines for older active decisions, filled by fillTail. */
-  tail: Line[];
-  /** Active decisions after the newest INJECTED_DECISIONS. */
-  older: Line[];
-  usage: string[];
-}
-
-/** `markers: false` leaves out the " (+ details)" markers, for the growth check. */
-interface PartsOptions {
-  markers: boolean;
-}
-
-function decisionPrefix(decision: DecisionEntry, options: PartsOptions): string {
-  const date = decision.date ? `${oneLine(decision.date)}: ` : "";
-  const details = options.markers && decision.details?.trim() ? DETAILS_MARKER : "";
-  return `- [${decision.id}] ${date}${truncate(oneLine(decision.title), INJECTED_DECISION_TITLE_MAX)}${details}`;
-}
-
-function parts(doc: MemoryDoc, policy: SavePolicy, now: Date, options: PartsOptions = { markers: true }): BlockParts {
-  const head = [
-    `# Project memory: ${oneLine(doc.name)}`,
-    "Titles are not the whole entry. Entries marked (+ details) have more to read: before you work on " +
-      "their topic, read them with project_memory_read.",
-  ];
-
-  const candidates: Candidate[] = [];
-  const candidate = (kind: Candidate["kind"], id: string, reason: Candidate["reason"]): Candidate => {
-    const entry = { id, kind, reason };
-    candidates.push(entry);
-    return entry;
-  };
-
-  const status: Line[] = [];
-  const inFull = statusInFull(doc, now);
-  if (inFull.length) {
-    status.push({ text: "" }, { text: "## Current status" });
-    for (const memory of inFull) {
-      const body = memory.body.trim();
-      const entry = candidate("memory", memory.id, bytes(body) > FRESH_STATUS_INJECT_MAX ? "status-cut" : "status-full");
-      const title = truncate(oneLine(memory.title), MEMORY_TITLE_MAX);
-      status.push({ text: "" }, { text: `### [${memory.id}] ${title} (${ageText(memory, now)})`, entry });
-      const description = truncate(oneLine(memory.description), MEMORY_DESCRIPTION_MAX);
-      if (description) status.push({ text: description, entry });
-      if (body) status.push({ text: truncateBytes(body, FRESH_STATUS_INJECT_MAX, BODY_CUT), entry });
-    }
-  }
-
-  // Status memories shown in full are not repeated in the index.
-  const shown = new Set(inFull.map((memory) => memory.id));
-  const index: IndexLine[] = [];
-  for (const memory of sortMemories(doc.memories)) {
-    if (shown.has(memory.id)) continue;
-    const title = truncate(oneLine(memory.title), MEMORY_TITLE_MAX);
-    const description = truncate(oneLine(memory.description), MEMORY_DESCRIPTION_MAX);
-    const details = options.markers && memory.body.trim() ? DETAILS_MARKER : "";
-    const marker = isOldNote(memory, now)
-      ? ` (not confirmed since ${memory.updated.slice(0, 7)})`
-      : statusMarker(memory, now);
-    index.push({
-      entry: candidate("memory", memory.id, "index"),
-      type: memory.type,
-      updated: memory.updated,
-      line: `- [${memory.id}] ${title}${description ? `: ${description}` : ""}${details}${marker}`,
-    });
-  }
-
-  const decisions: DecisionLine[] = [];
-  const older: Line[] = [];
-  const active = sortDecisions(doc.decisions.filter((decision) => !decision.supersededBy));
-  for (const decision of active.slice(0, INJECTED_DECISIONS)) {
-    const why = oneLine(decision.why ?? "");
-    decisions.push({
-      entry: candidate("decision", decision.id, "decision"),
-      line: decisionPrefix(decision, options),
-      why: why ? `  why: ${truncate(why, INJECTED_DECISION_WHY_MAX)}` : null,
-    });
-  }
-  for (const decision of active.slice(INJECTED_DECISIONS)) {
-    older.push({ text: decisionPrefix(decision, options), entry: candidate("decision", decision.id, "decision-title") });
-  }
-
-  if (!doc.memories.length && !active.length) head.push("", "Nothing recorded yet.");
-  return { candidates, head, status, index, indexDropped: 0, decisions, tail: [], older, usage: ["", ...blockUsage(policy)] };
-}
-
-function fixed(...texts: string[]): Line[] {
-  return texts.map((text) => ({ text }));
-}
-
-function linesOf(block: BlockParts): Line[] {
-  const index: Line[] = [];
-  if (block.index.length || block.indexDropped) {
-    index.push(...fixed("", "## Memory index"));
-    for (const [type, heading] of TYPE_HEADINGS) {
-      const ofType = block.index.filter((item) => item.type === type);
-      if (ofType.length) index.push({ text: `${heading}:` }, ...ofType.map(({ line, entry }) => ({ text: line, entry })));
-    }
-    if (block.indexDropped) index.push(...fixed(`- ${block.indexDropped} more not shown; call project_memory_read for them.`));
-  }
-  const decisions: Line[] = [];
-  if (block.decisions.length) {
-    decisions.push(...fixed("", "## Decisions (newest first)"));
-    for (const { line, why, entry } of block.decisions) {
-      decisions.push({ text: line, entry });
-      if (why) decisions.push({ text: why, entry });
-    }
-    if (block.tail.length) decisions.push({ text: TAIL_HEADING }, ...block.tail);
-    const hidden = block.older.length - block.tail.length;
-    if (hidden > 0) decisions.push(...fixed(`- ${hidden} older decisions not shown.`));
-  }
-  return [...fixed(...block.head), ...block.status, ...index, ...decisions, ...fixed(...block.usage)];
-}
-
-function join(block: BlockParts): string {
-  return linesOf(block).map((line) => line.text).join("\n");
-}
-
-function bytes(text: string): number {
-  return Buffer.byteLength(text, "utf8");
-}
-
-/**
- * Adds title-only lines for older decisions: at most INJECTED_TAIL_MAX lines and
- * INJECTED_TAIL_BYTES, and only while the block stays within the budget. Returns the text.
- */
-function fillTail(block: BlockParts): string {
-  let text = join(block);
-  if (bytes(text) > INJECT_BUDGET_BYTES) return text;
-  let tailBytes = 0;
-  for (const line of block.older.slice(0, INJECTED_TAIL_MAX)) {
-    tailBytes += bytes(line.text) + 1;
-    if (tailBytes > INJECTED_TAIL_BYTES) break;
-    block.tail.push(line);
-    const next = join(block);
-    if (bytes(next) > INJECT_BUDGET_BYTES) {
-      block.tail.pop();
-      break;
-    }
-    text = next;
-  }
-  return text;
-}
-
-/**
- * Size of the block as the panel and save results show it, with the title-only lines for older
- * decisions. It's the larger of the two policies, so the number doesn't depend on the setting.
- */
-export function measureBlock(doc: MemoryDoc, now: Date): number {
-  return Math.max(bytes(fillTail(parts(doc, "careful", now))), bytes(fillTail(parts(doc, "liberal", now))));
-}
-
-/**
- * Size the store compares to tell whether a change grows the block. It leaves out the
- * title-only lines and the " (+ details)" markers, so neither can get a save refused.
- */
-export function measureGrowth(doc: MemoryDoc, now: Date): number {
-  const plain = { markers: false };
-  return Math.max(bytes(join(parts(doc, "careful", now, plain))), bytes(join(parts(doc, "liberal", now, plain))));
-}
-
-const CUT_NOTE = "\n[cut to fit the memory budget]";
-
-/** The block's text, and what each part of it costs. The sizes add up to the text's size. */
 export interface Block {
   text: string;
-  /** Entries in the text, in order. */
   entries: BlockEntry[];
-  /** Size of the text that belongs to no entry: headings, notes and usage lines. */
   fixedBytes: number;
-  /** Entries that could be listed but aren't. */
   leftOut: LeftOutEntry[];
 }
 
-/**
- * Counts the first `kept` bytes of the lines, joined with newlines. Each line after the first owns
- * the newline before it. An entry cut off before the end of its id counts as left out.
- */
-function measure(block: BlockParts, kept: number): Omit<Block, "text"> {
-  const sizes = new Map<Candidate, number>();
-  let fixedBytes = 0;
-  let start = 0;
-  for (const [i, { text, entry }] of linesOf(block).entries()) {
-    const newline = i ? 1 : 0;
-    const end = start + newline + bytes(text);
-    const size = Math.max(0, Math.min(end, kept) - start);
-    const idEnd = start + newline + bytes(text.slice(0, text.indexOf("]") + 1));
-    if (entry && (sizes.has(entry) || idEnd <= kept)) sizes.set(entry, (sizes.get(entry) ?? 0) + size);
-    else fixedBytes += size;
-    start = end;
-  }
+type Row = Omit<BlockEntry, "bytes"> & { text: string };
+interface NoteRow extends Row {
+  memory: MemoryEntry;
+  compact: string;
+  expanded?: Row & { bodyBytes: number };
+}
+interface Choice extends Row {
+  /** The line without the why. Marked when there is more to read. */
+  withoutWhy: string;
+}
+
+const bytes = (text: string) => Buffer.byteLength(text, "utf8");
+const MIN_STATUS_BYTES = 256;
+const COMPACT_TITLE_BYTES = 48;
+const COMPACT_NAME_BYTES = 256;
+
+function noteRow(memory: MemoryEntry, now: Date): NoteRow {
+  const title = truncate(oneLine(memory.title), MEMORY_TITLE_MAX);
+  const description = truncate(oneLine(memory.description), MEMORY_DESCRIPTION_MAX);
+  const marker = isOldNote(memory, now)
+    ? ` (not confirmed since ${memory.updated.slice(0, 7)})`
+    : statusMarker(memory, now);
+  const prefix = `- [${memory.id}] `;
+  const cut = memory.title.length > MEMORY_TITLE_MAX || memory.description.length > MEMORY_DESCRIPTION_MAX;
+  const details = memory.body.trim() || cut ? DETAILS_MARKER : "";
+  const text = prefix + title + (description ? `: ${description}` : "") + details + marker;
+  const short = truncateBytes(title, COMPACT_TITLE_BYTES);
+  const compact = prefix + short + (details || description || short !== title ? DETAILS_MARKER : "") + marker;
+  return { memory, id: memory.id, kind: "memory", reason: "index", text, compact, shortened: cut };
+}
+
+function expandedRow(memory: MemoryEntry, now: Date, limit: number) {
+  const body = memory.body.trim();
+  const shown = truncateBytes(body, limit, BODY_CUT);
+  const cut = shown !== body;
+  const title = truncate(oneLine(memory.title), MEMORY_TITLE_MAX);
+  const description = truncate(oneLine(memory.description), MEMORY_DESCRIPTION_MAX);
   return {
-    entries: [...sizes].map(([entry, size]) => ({ ...entry, bytes: size })),
-    fixedBytes,
-    leftOut: block.candidates.filter((entry) => !sizes.has(entry)).map(({ id, kind }) => ({ id, kind })),
+    id: memory.id,
+    kind: "memory",
+    reason: !cut ? "status-full" : limit === FRESH_STATUS_INJECT_MAX ? "status-cut" : "status-short",
+    shortened: cut || memory.title.length > MEMORY_TITLE_MAX || memory.description.length > MEMORY_DESCRIPTION_MAX,
+    text: [
+      `### [${memory.id}] ${title} (${ageText(memory, now)})`,
+      description,
+      shown,
+    ].filter(Boolean).join("\n"),
+    bodyBytes: bytes(shown),
+  } as const;
+}
+
+function decisionRow(decision: DecisionEntry, older: boolean): Choice {
+  const date = decision.date ? `${oneLine(decision.date)}: ` : "";
+  const title = truncate(oneLine(decision.title), INJECTED_DECISION_TITLE_MAX);
+  const why = oneLine(decision.why ?? "");
+  const reason = older ? "" : truncate(why, INJECTED_DECISION_WHY_MAX);
+  const details = decision.details?.trim() ? DETAILS_MARKER : "";
+  const titleLine = `- [${decision.id}] ${date}${title}${details}`;
+  return {
+    id: decision.id, kind: "decision", reason: older ? "decision-title" : "decision",
+    withoutWhy: titleLine + (reason && !details ? DETAILS_MARKER : ""), text: titleLine + (reason ? `\n  why: ${reason}` : ""),
+    shortened: title !== decision.title || reason !== why,
   };
 }
 
-/**
- * The block appended to every interactive agent's system prompt in this project. Saves keep it
- * under INJECT_BUDGET_BYTES; hand edits can go past it. When it fits, a few older decisions follow
- * as title-only lines (see fillTail). When it doesn't, it's trimmed in this order: decision whys
- * (oldest decision first), then index lines (oldest `updated` first, any type). If it's still
- * too big, the text is cut at the budget as a last resort.
- */
-export function buildBlock(doc: MemoryDoc, policy: SavePolicy, now: Date): Block {
-  const block = parts(doc, policy, now);
-  const text = trimToBudget(block);
-  if (bytes(text) <= INJECT_BUDGET_BYTES) return { text, ...measure(block, bytes(text)) };
-  const cut = truncateBytes(text, INJECT_BUDGET_BYTES, CUT_NOTE);
-  const sizes = measure(block, bytes(cut) - bytes(CUT_NOTE));
-  return { text: cut, ...sizes, fixedBytes: sizes.fixedBytes + bytes(CUT_NOTE) };
+function moreNotes(count: number): string {
+  return `- ${count} more not shown; call project_memory_read for them.`;
 }
 
-/** The text of buildBlock. */
-export function buildInjection(doc: MemoryDoc, policy: SavePolicy, now: Date): string {
-  return buildBlock(doc, policy, now).text;
-}
+/** Keep all ids and age labels intact. Only the rendered rows change. */
+export function buildBlock(doc: MemoryDoc, policy: SavePolicy, now: Date, hint?: string): Block {
+  const notes = sortMemories(doc.memories).map((memory) => noteRow(memory, now));
+  const relevant = new Set(notes.filter(({ memory }) => matchesWorkspace(memory, hint)));
+  const recent = notes.filter(({ memory }) => memory.type === "status" && statusAge(memory, now) !== "stale");
+  // The sort is stable. Within each age and relevance tier keep the usual date and id order.
+  recent.sort((a, b) => Number(isFresh(b.memory, now)) - Number(isFresh(a.memory, now))
+    || Number(relevant.has(b)) - Number(relevant.has(a)));
+  const selected = recent.slice(0, FRESH_STATUS_MAX);
+  for (const row of selected) row.expanded = expandedRow(row.memory, now, FRESH_STATUS_INJECT_MAX);
 
-/** Drops whys, then index lines, until the text fits or nothing is left to drop. Returns the text. */
-function trimToBudget(block: BlockParts): string {
-  let text = fillTail(block);
-  for (let i = block.decisions.length - 1; i >= 0 && bytes(text) > INJECT_BUDGET_BYTES; i--) {
-    if (!block.decisions[i].why) continue;
-    block.decisions[i].why = null;
-    block.decisions[i].entry.reason = "decision-why-dropped";
-    text = join(block);
+  const active = sortDecisions(doc.decisions.filter((decision) => !decision.supersededBy));
+  const decisions = active.slice(0, INJECTED_DECISIONS).map((decision) => decisionRow(decision, false));
+  const older = active.slice(INJECTED_DECISIONS);
+  const tail: Row[] = [];
+  const omitted = new Set<NoteRow>();
+  let name = oneLine(doc.name);
+
+  // The first pass, the final pass and the few status changes share all the formatting.
+  function render(): Omit<Block, "leftOut"> {
+    const lines: string[] = [
+      `# Project memory: ${name}`,
+      READ_HINT,
+    ];
+    const entries: BlockEntry[] = [];
+    function add({ id, kind, reason, text, shortened }: Row) {
+      lines.push(text);
+      entries.push({ id, kind, reason, bytes: bytes(text) + 1, ...(shortened && { shortened }) });
+    }
+    if (!notes.length && !active.length) lines.push("", "Nothing recorded yet.");
+    if (selected.some((row) => row.expanded)) lines.push("", "## Current status");
+    for (const row of selected) {
+      if (!row.expanded) continue;
+      lines.push("");
+      add(row.expanded);
+    }
+    if (notes.some((row) => !row.expanded)) {
+      lines.push("", "## Memory index");
+      for (const [type, heading] of TYPE_HEADINGS) {
+        const rows = notes.filter((row) => row.memory.type === type && !row.expanded && !omitted.has(row));
+        if (rows.length) lines.push(`${heading}:`);
+        rows.forEach(add);
+      }
+      if (omitted.size) lines.push(moreNotes(omitted.size));
+    }
+    if (decisions.length) {
+      lines.push("", "## Decisions (newest first)");
+      decisions.forEach(add);
+      if (tail.length) lines.push(TAIL_HEADING);
+      tail.forEach(add);
+      const hidden = older.length - tail.length;
+      if (hidden) lines.push(`- ${hidden} older decisions not shown. Call project_memory_read for the full index.`);
+    }
+    lines.push("", ...blockUsage(policy));
+    const text = lines.join("\n");
+    return {
+      text, entries,
+      fixedBytes: bytes(text) - entries.reduce((sum, entry) => sum + entry.bytes, 0),
+    };
   }
-  if (bytes(text) <= INJECT_BUDGET_BYTES) return text;
-  // Oldest first across all types. A missing date counts as oldest.
-  const byAge = [...block.index].sort((a, b) =>
-    a.updated !== b.updated ? (a.updated < b.updated ? -1 : 1) : a.entry.id < b.entry.id ? -1 : a.entry.id > b.entry.id ? 1 : 0,
-  );
-  for (const victim of byAge) {
-    if (bytes(text) <= INJECT_BUDGET_BYTES) break;
-    block.index = block.index.filter((item) => item !== victim);
-    block.indexDropped += 1;
-    text = join(block);
+
+  // A hand-edited file can have thousands of older decisions. List their ids only once.
+  function finish(block: Omit<Block, "leftOut">): Block {
+    const leftOut: LeftOutEntry[] = [...omitted].map(({ id, kind }) => ({ id, kind }));
+    for (let i = tail.length; i < older.length; i++) leftOut.push({ id: older[i].id, kind: "decision" });
+    return { ...block, leftOut };
   }
-  return text;
+
+  let block = render();
+  if (bytes(block.text) <= INJECT_BUDGET_BYTES) {
+    // Older titles only use spare room. Keep their original line and byte caps.
+    let used = 0;
+    for (const decision of older.slice(0, INJECTED_TAIL_MAX)) {
+      const row = decisionRow(decision, true);
+      used += bytes(row.text) + 1;
+      if (used > INJECTED_TAIL_BYTES) break;
+      tail.push(row);
+      const next = render();
+      if (bytes(next.text) > INJECT_BUDGET_BYTES) {
+        tail.pop();
+        break;
+      }
+      block = next;
+    }
+    return finish(block);
+  }
+
+  // Bound even a hand-edited heading. The 15 decision titles and instructions then always fit.
+  if (bytes(name) > COMPACT_NAME_BYTES) {
+    name = truncateBytes(name, COMPACT_NAME_BYTES);
+    block = render();
+  }
+  const leastFirst = [...selected].reverse();
+  for (const row of leastFirst) {
+    const excess = bytes(block.text) - INJECT_BUDGET_BYTES;
+    if (excess <= 0) return finish(block);
+    const size = row.expanded!.bodyBytes;
+    if (size <= MIN_STATUS_BYTES) continue;
+    row.expanded = expandedRow(row.memory, now, Math.max(MIN_STATUS_BYTES, size - excess));
+    block = render();
+  }
+  // Never pick a replacement for a collapsed status.
+  for (const row of leastFirst) {
+    if (bytes(block.text) <= INJECT_BUDGET_BYTES) return finish(block);
+    row.expanded = undefined;
+    row.reason = "status-collapsed";
+    row.shortened = true;
+    block = render();
+  }
+
+  // Count deltas instead of rebuilding the whole index for every edit.
+  let size = bytes(block.text);
+  for (const row of [...decisions].reverse()) {
+    if (size <= INJECT_BUDGET_BYTES) return finish(render());
+    const saving = bytes(row.text) - bytes(row.withoutWhy);
+    // Keep a very short why: the marker would take as much space.
+    if (saving <= 0) continue;
+    size -= saving;
+    row.text = row.withoutWhy;
+    row.reason = "decision-why-dropped";
+    row.shortened = true;
+  }
+  if (size <= INJECT_BUDGET_BYTES) return finish(render());
+
+  // Age and id break ties within each tier. Protect warnings that match this checkout.
+  const priority = (row: NoteRow) => {
+    if (relevant.has(row) && row.memory.type === "gotcha") return 3;
+    if (relevant.has(row) && statusAge(row.memory, now) !== "stale") return 2;
+    if (selected.includes(row)) return 1;
+    return 0;
+  };
+  const victims = [...notes].sort((a, b) => {
+    const rank = priority(a) - priority(b);
+    if (rank) return rank;
+    if (a.memory.updated !== b.memory.updated) return a.memory.updated < b.memory.updated ? -1 : 1;
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  });
+  for (const row of victims) {
+    if (size <= INJECT_BUDGET_BYTES) return finish(render());
+    const saving = bytes(row.text) - bytes(row.compact);
+    if (saving <= 0) continue;
+    size -= saving;
+    row.text = row.compact;
+    if (row.reason === "index") row.reason = "index-compact";
+    row.shortened = true;
+  }
+  const remaining = new Map(TYPE_HEADINGS.map(([type, heading]) => [
+    type, { count: notes.filter((row) => row.memory.type === type).length, bytes: bytes(heading + ":") + 1 },
+  ]));
+  for (const row of victims) {
+    const notice = omitted.size ? bytes(moreNotes(omitted.size)) + 1 : 0;
+    if (size + notice <= INJECT_BUDGET_BYTES) break;
+    omitted.add(row);
+    size -= bytes(row.text) + 1;
+    const section = remaining.get(row.memory.type)!;
+    section.count--;
+    if (!section.count) size -= section.bytes;
+  }
+  return finish(render());
+}
+
+export function buildInjection(doc: MemoryDoc, policy: SavePolicy, now: Date, hint?: string): string {
+  return buildBlock(doc, policy, now, hint).text;
 }
 
 /**
- * Hash of what the block shows, without anything that depends on the clock (ages, freshness),
+ * Hash the shared content before ranking and compaction. Ignore the clock (ages, freshness),
  * so a status memory ageing out or a context memory getting its "not confirmed since" marker is not a
  * change. Full bodies count only for status memories (others only as "has a body"), and
  * decisions only while active, since nothing else reaches the block.

@@ -2,7 +2,7 @@ New agents don't know what you decided yesterday, or which problem the last agen
 
 **How it works**
 
-- A new session starts with recent status notes, a list of the other notes, and the newest decisions with their reasons. Agents open the rest with a tool.
+- A new session starts with recent work, an index and the newest decisions. Workspaces share one memory. When the checkout name matches a status note, that note gets priority among others of the same age group.
 - Agents save decisions you make, facts they checked, unfinished work and problems they hit.
 - Rules, like how to build or test, go in the project's `AGENTS.md`. Agents are told to create it if it's missing.
 
@@ -15,13 +15,15 @@ Groups are in Settings → Agent Memory → Groups and in the Command Center (**
 **You stay in control**
 
 - Each agent save shows up in its chat with Undo and Edit.
-- The Memory panel lists all notes and recent changes. **What agents see** shows the exact text a new session gets.
+- The Memory panel lists all notes and recent changes. **What agents see** shows the exact text a new session gets in this workspace, including which entries got shorter or didn't fit.
 - Status notes that haven't changed in a while come up for review: keep them or delete them.
 - Subagents can only read memory.
 - Notes are Markdown files on the daemon's machine. The plugin itself never writes to your repo.
 
 **Limits**
 
+- **Always loaded** has 12 KB for the prompt, including shared notes. The plugin shortens status updates first. If no shared notes fit, agents still see how many they can read. They can call `project_memory_read` for the full index or pass an ID to read a complete entry.
+- **Stored** has 64 KB for the project's Markdown. You can keep saving when the prompt fills up. The original entries stay on disk.
 - Needs Paseo 0.17.5 or newer, and Codex 0.121 or newer for Codex agents.
 - Memory is kept per project. Workspaces without a project have none.
 - Two optional switches turn off Claude Code's and Codex's own memory for new sessions in Paseo. Both are off by default. They also apply to named accounts on Paseo 0.23 and in workspaces without a project.

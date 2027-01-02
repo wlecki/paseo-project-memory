@@ -4,13 +4,11 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { type MemoryPreview, previewRpc } from "../shared/memory";
-import { BLOCK_REASONS, SESSION_STATES, errorMessage, formatBytes, formatSize, utf8Bytes } from "./format";
+import { SESSION_STATES, blockLabel, compactionText, errorMessage, formatBytes, formatSize, utf8Bytes } from "./format";
 import type { Styles } from "./memory-panel";
-import { memoryQueryKey } from "./query";
+import { previewOptions, shownPreview } from "./query";
 
 type Theme = PluginWorkspacePanelProps["theme"];
-
-const REFETCH_MS = 30_000;
 
 function usePreviewStyles(theme: Theme, pad: number) {
   return useMemo(
@@ -76,13 +74,15 @@ function EntrySizes({ styles, own, preview }: Omit<Shared, "theme"> & { preview:
             <Text style={styles.entryId} selectable>
               {entry.id}
             </Text>
-            <Text style={styles.meta}>{BLOCK_REASONS[entry.reason]}</Text>
+            <Text style={styles.meta}>
+              {blockLabel(entry.reason, entry.shortened)}
+            </Text>
           </View>
           <Text style={styles.meta}>{formatBytes(entry.bytes)}</Text>
         </View>
       ))}
       <View style={own.row}>
-        <Text style={[styles.entryText, own.rowBody]}>Fixed text</Text>
+        <Text style={[styles.entryText, own.rowBody]}>{preview.prompt.length > 1 ? "Fixed text and separator" : "Fixed text"}</Text>
         <Text style={styles.meta}>{formatBytes(preview.fixedBytes)}</Text>
       </View>
       <View style={[own.row, own.total]}>
@@ -105,7 +105,9 @@ function LeftOut({ styles, own, entries }: Omit<Shared, "theme"> & { entries: Me
           <Text style={[styles.entryId, own.rowBody]} selectable>
             {entry.id}
           </Text>
-          <Text style={styles.meta}>{entry.kind}</Text>
+          <Text style={styles.meta}>
+            {entry.id.includes("/") ? "shared entry" : entry.kind === "decision" ? "older decision" : "index line"}
+          </Text>
         </View>
       ))}
     </>
@@ -118,8 +120,7 @@ function ToolsText({ theme, styles, own, text }: Shared & { text: string }) {
     <>
       <Title styles={styles}>Agents that only get the tools</Title>
       <Text style={own.text}>
-        Some agents, like GitHub Copilot, ignore added instructions. They see nothing until they call the read tool, which
-        returns this:
+        Some agents ignore added instructions. They can still call project_memory_read without arguments to get the full index.
       </Text>
       <Pressable
         hitSlop={8}
@@ -164,17 +165,16 @@ function OpenSessions({ styles, own, sessions }: Omit<Shared, "theme"> & { sessi
 
 function PreviewContent({ theme, styles, own, preview }: Shared & { preview: MemoryPreview }) {
   if (preview.leftOutByRollout) {
-    return <Text style={styles.notice}>Agents in this project get no memory, because rollout.json leaves it out.</Text>;
+    return <Text style={styles.notice}>Agents in this workspace get no memory because rollout.json leaves it out.</Text>;
   }
   const shared = { styles, own };
   return (
     <ScrollView contentContainerStyle={styles.content}>
       {preview.prompt.length > 0 ? (
         <>
-          <Text style={styles.notice}>A new session in this project gets this text:</Text>
-          {preview.prompt.map((text, index) => (
-            <TextBox key={index} {...shared} text={text} />
-          ))}
+          <Text style={styles.notice}>A new session in this workspace gets the following text.</Text>
+          {preview.budget ? <Text style={own.text}>{compactionText(preview.budget)}</Text> : null}
+          <TextBox {...shared} text={preview.prompt.join("\n\n")} />
           <EntrySizes {...shared} preview={preview} />
           {/* With a load error every project entry is missing, so "Nothing." would be wrong. */}
           {preview.loadError === null || preview.leftOut.length > 0 ? <LeftOut {...shared} entries={preview.leftOut} /> : null}
@@ -190,19 +190,23 @@ function PreviewContent({ theme, styles, own, preview }: Shared & { preview: Mem
   );
 }
 
-/** The "What agents see" tab. It loads while it's mounted, so only when the tab is open. */
-export function Preview({ workspaceId, theme, styles }: { workspaceId: string; theme: Theme; styles: Styles }) {
-  const own = usePreviewStyles(theme, styles.pad);
+/** The header and the open tab use the same response, even after a policy change. */
+export function usePreview(workspaceId: string, projectKey: string | undefined, enabled: boolean) {
   const getPreview = useRpc(previewRpc);
-  const query = useQuery({
-    // Under the panel's key, so a refresh of the panel covers the preview too.
-    queryKey: [...memoryQueryKey(workspaceId), "preview"],
-    queryFn: () => getPreview({ workspaceId }),
-    refetchOnMount: "always",
-    // Opening or closing an agent sends no event.
-    refetchInterval: REFETCH_MS,
+  return useQuery({
+    ...previewOptions(workspaceId, projectKey, enabled),
+    queryFn: () => getPreview({ workspaceId, projectKey }),
   });
+}
 
+export function Preview({ query, theme, styles, onRetry }: {
+  onRetry: () => void;
+  query: ReturnType<typeof usePreview>;
+  theme: Theme;
+  styles: Styles;
+}) {
+  const own = usePreviewStyles(theme, styles.pad);
+  const preview = shownPreview(query);
   return (
     <>
       {query.isError ? (
@@ -217,7 +221,7 @@ export function Preview({ workspaceId, theme, styles }: { workspaceId: string; t
               accessibilityLabel="Try loading the preview again"
               accessibilityState={{ disabled: query.isFetching }}
               disabled={query.isFetching}
-              onPress={() => void query.refetch()}
+              onPress={onRetry}
               style={[styles.button, query.isFetching ? { opacity: 0.5 } : null]}
             >
               <Icon name="RefreshCw" size={12} color={theme.colors.foreground} />
@@ -226,8 +230,8 @@ export function Preview({ workspaceId, theme, styles }: { workspaceId: string; t
           </View>
         </View>
       ) : null}
-      {query.data ? (
-        <PreviewContent theme={theme} styles={styles} own={own} preview={query.data} />
+      {preview ? (
+        <PreviewContent theme={theme} styles={styles} own={own} preview={preview} />
       ) : query.isError ? null : (
         <Loading />
       )}

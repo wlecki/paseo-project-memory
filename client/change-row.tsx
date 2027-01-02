@@ -237,11 +237,13 @@ export function ChangeRow({ theme, layout, item }: PluginTimelineItemProps<Timel
     setNotice(null);
     try {
       const { workspaceId } = data;
-      const [snapshot, state] = await Promise.all([getMemory({ workspaceId }), getGroup({ workspaceId })]);
-      const item = "unavailable" in snapshot ? ROW_UNAVAILABLE : rowEntry(data.kind, data.entryId, snapshot);
-      if (!("unavailable" in snapshot)) setSeenKey(snapshot.project.key);
-      if (typeof item === "string") setNotice(item);
-      else if (state.status !== "member") setNotice(noGroupText(state));
+      const snapshot = await getMemory({ workspaceId });
+      if ("unavailable" in snapshot) return setNotice(ROW_UNAVAILABLE);
+      setSeenKey(snapshot.project.key);
+      const item = rowEntry(data.kind, data.entryId, snapshot);
+      if (typeof item === "string") return setNotice(item);
+      const state = await getGroup({ workspaceId, projectKey: snapshot.project.key });
+      if (state.status !== "member") setNotice(noGroupText(state));
       else if (state.notes.status === "failed") setNotice(`Could not load the group's notes: ${state.notes.reason}`);
       else dialogs.open({ mode: "share", group: state.group, item });
     } catch (error) {

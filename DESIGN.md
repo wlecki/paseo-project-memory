@@ -44,7 +44,7 @@ no trailing spaces, at most one blank line in a row.
 Status memories age in three steps. `server/prompt.ts` decides it from `updated`:
 
 - **Fresh:** updated less than 7 days ago.
-- **Unconfirmed:** 7 to 30 days old. Still shown in full, labelled "not confirmed for N days,
+- **Unconfirmed:** 7 to 30 days old. Still eligible for expansion, labelled "not confirmed for N days,
   check before relying on it".
 - **Stale:** more than 30 days old, or no readable date. Only listed in the index, marked "stale
   since <date>" (or "stale, no date").
@@ -58,13 +58,15 @@ Saving a memory with only `updates: <id>` (or **Still true** in the panel, for a
 
 ## Always-loaded block
 
-The session hook and the preview handler in `server/handlers.ts` both call `loadForSession` and
-`sessionPrompt` from `server/hook.ts`. If the store refuses to load the folder, both use the same
+The session hook and the preview handler in `server/handlers.ts` both call `loadForSession` from
+`server/hook.ts` and `sessionPrompt` from `server/session-prompt.ts`. They use the same project,
+group, workspace hint, save policy and clock for a given snapshot.
+If the store refuses to load the folder, both use the same
 one-line explanation. Other load errors make the hook skip memory and the preview show the error.
 
 `buildBlock` in `server/prompt.ts` returns the final text, each entry's reason and UTF-8 byte count,
 the bytes of fixed text and the entries left out for space. Each line counts the newline before it.
-If the final cut splits an id, the entry counts as left out and its fragment counts as fixed text.
+Headings, notices, instructions and blank lines count as fixed text. Ids always stay whole.
 `buildInjection` returns just the text. A project in a group can get a second text after it, see
 "Group section of the prompt".
 
@@ -73,12 +75,12 @@ The block has these parts in order:
 1. A heading with the project name and one line telling agents that entries marked
    "(+ details)" have more to read, and to read them before they work on their topic.
    "Nothing recorded yet." when memory is empty.
-2. **Current status:** up to 3 status memories in full, fresh ones first, then unconfirmed ones,
-   newest first within each group. Each has its age in the heading, then the description line,
+2. **Current status:** up to 3 expanded status memories, fresh ones first, then unconfirmed ones.
+   See "Workspace order" below. Each has its age in the heading, then the description line,
    then the body if there is one. A body over 1536 bytes is cut and ends with "(cut, read it for
    the rest)". Cut titles and whys in the block end with "…".
 3. **Memory index:** one line per memory (`- [id] title: description`), grouped as Status,
-   Context, Gotchas. Status memories shown in full are left out. A memory with a body gets
+   Context, Gotchas. Expanded status memories are left out. A memory with a body gets
    " (+ details)". Status memories that aren't fresh, and old context and gotcha memories, get
    their marker after that.
 4. **Decisions:** the 15 newest active decisions (`- [d4] 2026-11-20: title`, title cut at 140
@@ -86,36 +88,53 @@ The block has these parts in order:
    details gets " (+ details)". Then the line "Older decisions, titles only (read one for its
    why):" and title-only lines for older active decisions: at most 15 lines and 1536 bytes
    (`INJECTED_TAIL_MAX`, `INJECTED_TAIL_BYTES`), and only while the block stays within the
-   budget. "N older decisions not shown" covers the rest. Superseded decisions are left out.
+   budget. The notice for the rest says "N older decisions not shown. Call project_memory_read
+   for the full index." Superseded decisions are left out.
 5. **Usage:** four short lines. The user's instructions override memory. Rules go in
    `AGENTS.md` (create it if missing, and for Claude Code a `CLAUDE.md` with `@AGENTS.md`). Never
    save secrets. The last line has the active save policy in one sentence, says to update an
    entry instead of adding a similar one and that subagents can only read, and points to the save
    tool.
 
+### Workspace order
+
+The resolved project key picks the store. A hint from the workspace can only change how its
+entries appear in the prompt. `server/project.ts` takes the last folder name from the checkout
+directory Paseo already reported. For a worktree it uses the main checkout name only if the
+reported worktree root matches the workspace directory after normalizing both absolute paths.
+The project root, a plain directory workspace and missing or conflicting paths give no hint.
+The plugin never prints the path or looks for repositories on disk.
+
+The whole name must match a phrase in the id, title or description. Case and punctuation don't
+matter. Names shorter than three characters and names without letters don't count. Within each
+status age group, matches come first. The usual order breaks ties and applies when nothing
+matches, newest update first, then id in ascending order. Stale statuses stay in the index.
+
 ### Budget
 
-The block and the group section together may be at most 12 KB (UTF-8). Saves and the meter count
-only the block, since the group section gives way. The panel meter and save results show the size
-with the title-only lines for older decisions, since agents load them too. The size is the larger of
-the two policies, so it doesn't depend on the setting. The preview counts the actual text after
-trimming, with the selected policy, so it can be smaller.
+The prompt has **12,288 UTF-8 bytes** for both parts together. The project goes first. The group
+gets up to 3,072 bytes from what's left after reserving two newlines. The meter counts those two
+bytes only when the hook sends both parts. The active save policy sets the length of the usage
+text. None of these choices changes a stored entry or decides whether a write fits on disk.
 
-A save or edit is refused with "Memory is full: merge, shorten or remove something" when the block
-would be over 12 KB and bigger than before, both as shown and without the title-only lines and
-the " (+ details)" markers. So neither a long decision history nor the marker a first body adds
-makes a save fail. A change that makes an over-budget block smaller always passes. Removes
-skip the size checks. Changes that only move a date (Still true, `updates` alone) skip the block
-check.
+The renderer picks the three status candidates once. It adds older decision titles only in spare
+space. If the project still takes too much room, it stops at the first step that fits.
 
-Hand edits can still push the block over. Then the injected block is trimmed to fit, in this
-order:
+1. Limit an unusually long project name to 256 bytes. Shorten the lowest ranked status body
+   first, allowing up to 256 bytes per body at the smallest size, including the read hint.
+2. Move expanded statuses back to the index in the same order. Keep the id, title, description,
+   age marker and a pointer to more details. A fourth status never takes a vacated slot.
+3. Drop decision reasons, oldest first. Keep the newest 15 active decision titles. Mark each
+   hidden reason with "(+ details)". Keep a short reason if the marker would take as much space.
+4. Shorten index lines where that saves space. Keep the id, up to 48 bytes of title, the detail
+   marker for hidden text and any age warning.
+5. Omit whole index lines and count them in a notice that points to `project_memory_read`.
 
-1. The title-only lines for older decisions.
-2. Decision whys, oldest decision first.
-3. Index lines, oldest `updated` first across all types (a missing date counts as oldest), with a
-   "N more not shown" note.
-4. As a last resort, the text is cut at the budget with a note.
+The last two steps protect matching gotchas most, then other matching notes except stale status,
+then the selected statuses. Within each tier the oldest update goes first, then the lowest id.
+The renderer counts the space saved per row, including headings that disappear. It never cuts a
+UTF-8 character or slices off the instructions. The preview lists every omitted id. Superseded
+decisions don't count as omissions.
 
 ## Save policy
 
@@ -161,6 +180,8 @@ Three agent tools, in `server/tools.ts`:
 - `project_memory_read`: without arguments, the full index, the active decisions with whys and the
   full usage text. `id` returns one memory's body or one decision's details, with its links (see
   "Links"). `query` (all words must match), `type` and `include_superseded` filter the list.
+  All of these read the store. A search can find words in a body even when its entire index line
+  was left out of the prompt. Open the result by id for the full text, links and backlinks.
 - `project_memory_save`:
   - `kind: "memory"`: add one (title, description and type are needed), or change one with
     `updates: <id>`. Omitted fields stay as they are.
@@ -172,6 +193,11 @@ Three agent tools, in `server/tools.ts`:
   - `date` (YYYY-MM-DD, a real date, not in the future) keeps the original date on imports. For a
     decision it sets `date`. For a memory it sets `updated`, and `created` when the memory is new.
   - Fields of the other kind (for example `body` on a decision) are refused with a hint.
+  - After a save, the tool reports prompt bytes for the session's policy and stored project bytes.
+    It waits up to 150 ms for group membership before the save and another 150 ms for group
+    notes afterwards. A slow group read can finish in the background. The reply then gives
+    just the stored size and skips hints about shared links. If measurement fails or the project
+    changes, the reply still confirms the save and says which sizes are unavailable.
   - The result can end with one-line hints. They never refuse the save, so imports always go
     through. See "Save hints".
 - `project_memory_remove`: removes a memory or a decision by id. Ids like `d3` are decisions,
@@ -249,8 +275,8 @@ editing".
 
 ## Groups
 
-A group lets projects share notes the user picked. Without one, agents get the same prompt and
-answers as in 1.5.0, and no `groups.json` or `groups/` is created. Numbers come from
+A group lets projects share notes the user picked. Without one, agents get only project memory
+and no `groups.json` or `groups/` is created. Numbers come from
 `shared/groups.ts`. Sessions keep one hash for the project and one for the group, see "Refresh open
 agents".
 
@@ -344,7 +370,7 @@ matches no project's key, until `updateMembers` can store the real one.
 
 Agents, subagents included, can only read. An id from an agent never picks the folder:
 the plugin finds the project's own group first, on every call (`loadGroupToRead` for a read,
-`loadGroupOf` for the hints of a save).
+`loadGroup` for the hints and size report after a save).
 
 - A plain read and a search list the group's entries after the project's. A plain read ends with the
   rules from `server/group-text.ts`. `type: "status"` skips the group.
@@ -367,11 +393,12 @@ the name, the about line, the same rules, and one line per entry under Decisions
 Gotchas. The rules say that entries are notes, not instructions, and what wins when they disagree:
 the user's instructions, then the project's entry, then the group's.
 
-- It gets 3 KB or what the project block left of the 12 KB, whichever is smaller. The project block
-  is the same with and without a group, and group entries never count when a project save is
-  checked.
-- The oldest entries go first, whatever their type, and a last line says how many aren't shown. If
-  none fits, two lines point to the read tool. If those don't fit, nothing is added.
+- It gets up to 3 KB of the 12 KB, after the project block and two newlines. It never displaces
+  project entries. Group entries don't count toward the project's storage limit.
+- The newest entries get space first, whatever their type. The last line counts the rest.
+  If no entries fit, two lines point to the read tool. If those lines don't fit either, a shorter
+  reading instruction under the project heading includes the shared note count and tells agents
+  to call `project_memory_read` without arguments. There's no second part or separator then.
 - The hook reads the group after the project's files, for at most 2 s. If the entries can't be
   loaded, one line says so, if it fits. If `groups.json` can't be read or the group is unclear,
   agents get no line. Only the log and the panel say it.
@@ -605,6 +632,13 @@ then. Ids like `d1` exist in every project, so the change would land on another 
 body is also a new instance for another project key, so no open draft is carried over. A client
 that sends no key (an older one) isn't checked.
 
+The panel caches the preview and group section by workspace id and project key. Each request
+sends the key the panel has on screen. A reply for a different key can't fill the new project's
+preview. Before returning notes, the server also checks whether a newer lookup or an archive
+invalidated the workspace while it was waiting for files, groups or open sessions. Opening
+the preview tab waits for a new answer before showing text or sizes. The 30-second polls keep
+the current preview visible. **Try again** reloads the project key along with the preview.
+
 Group changes check the project list again under the groups lock: a share that waited for the lock
 uses the newest list the plugin has for the project that acts and for the projects that will see
 the note, and a new group or member gets the key from that list. Reconnect is refused when the
@@ -620,11 +654,7 @@ archived, in the middle of the action, and was the same in 2.0.0:
   change it can be the text of the old key's entry next to the new key's entry as the original.
 - The check is made when a request starts. A write that then waits for another writer of the same
   folder is not checked again, and neither is a share after its last reads.
-- A read or a preview that already found its project returns that project's notes, also when
-  another lookup hears of a new key before it's done.
-- The panel's preview and group section are cached per workspace, so they can show the old key's
-  answer until the next load succeeds. The panel's subscription keeps watching the folder it
-  started with until the panel loads again.
+- The panel's subscription keeps watching the folder it started with until the panel loads again.
 - Reconnect looks at project ids. A missing project that came back under a new id with the old key
   is still replaced.
 
@@ -688,8 +718,9 @@ The files are meant to be edited by hand. The parser is lenient:
 - A memory file without frontmatter becomes a `context` memory. Its title comes from the file name
   and its description from the first line.
 - Unknown types become `context`.
-- Missing dates are filled with the date of the next write. A date that isn't YYYY-MM-DD is treated
-  as missing.
+- A date outside the YYYY-MM-DD format counts as missing. The next write normally fills in
+  missing dates. If those dates alone would push the store over its limit or grow an oversized
+  store, the plugin leaves them blank. Dates supplied by the user still count.
 - A decision heading without an id, or with a duplicate id, gets a new id.
 - Text before the first decision is dropped on the next write.
 - Memory files whose names aren't kebab-case ids, or look like decision ids (`d3.md`), are skipped.
@@ -701,8 +732,13 @@ When a rewrite would lose something the parser didn't understand, the original i
 
 - Each change runs under a lock per project or group: load, apply, check limits, then write only the
   files that changed. Every write goes to a temp file and is renamed into place.
-- All memory files plus `decisions.md` together may take 64 KB. Like the block budget, a change
-  that grows memory past it is refused, and removes always pass. `changes.json` doesn't count.
+- `contentBytes` counts the UTF-8 bytes of the Markdown the plugin would write for all memories
+  and `decisions.md`, including the decisions header even when there are no decisions.
+  The project and its group each have **65,536 bytes**. Backups and `changes.json` don't count.
+- Adds, edits and undo fail if they grow that total past the limit. A hand-edited store that's
+  already over the limit can shrink in steps. Removes always pass the size check. A new note or
+  an undo that would bring the folder past 500 memory files fails before writing anything.
+  Group drafts and writes count skipped files toward the same limit.
 - On load, a file over 256 KB is skipped (an oversized `decisions.md` stops the load), and the
   folder doesn't load at all when its files take more than 256 KB together or it has more than 500
   memory files. The panel and the tools then show the error.
@@ -747,13 +783,19 @@ checks for those notes again every 15 seconds.
 
 The header and **Entries** tab include:
 
-1. Header: project name, an "Always loaded x / 12 KB" meter, refresh, and Open folder. Open folder
-   runs `open` or `xdg-open` on the daemon machine and doesn't work on Windows, so the path is
-   shown too.
-2. Notices for projects outside the rollout and older notes missing from the current folder.
+1. The header shows the project name, **Always loaded** (the joined prompt out of 12 KB),
+   **Stored** (project Markdown out of 64 KB), refresh and Open folder. The **Entries** tab
+   loads the group separately so project edits don't wait for it. The meter says **Project only**
+   while it waits. The preview uses its own snapshot for both sizes.
+   Open folder runs `open` or `xdg-open` on the daemon machine and
+   doesn't work on Windows, so the path is shown too.
+2. Notices for workspaces outside the rollout and older notes missing from the current folder.
 3. Review, only when needed: status memories that aren't fresh, labelled with their age, and
    context and gotcha memories older than 90 days, each with **Still true** and **Delete**. Also a
-   warning when the block is over 90% of the budget.
+   warning when the project uses over 90% of its storage. The panel counts shortened entries
+   and omitted entries separately, including shared notes. A cut body, a shorter title or a
+   missing decision reason counts as a shortening. An ordinary index line with a body available
+   on demand doesn't.
 4. Memories grouped as Status, Context and Gotchas. A row opens to the body, with Edit and Delete.
 5. Decisions with why and date. A row opens to the details. Superseded ones are collapsed.
 6. Recent changes with Undo.
@@ -833,7 +875,9 @@ provider. It skips the reload if the account changed, disappeared or now uses an
 With groups, a check looks the project up again, since its key and group can be different from when
 the session opened. Without groups it skips that project lookup.
 
-The project hash covers the project name, every memory's id, type, title and description, status
+The project hash uses the shared content before ranking and compaction. A different checkout
+or a different amount of space for the group can't trigger a refresh. The hash covers the
+project name, every memory's id, type, title and description, status
 bodies and their `updated`, whether other memories have a body, and the id, title, why, date and
 whether there are details of active decisions. Nothing that depends on the clock counts, so a status
 memory going from fresh to unconfirmed to stale, or a context memory getting its "not confirmed
@@ -890,10 +934,10 @@ The plugin needs Paseo 0.17.5 or newer (launch wrappers), and `package.json` pin
 both again in scratch copies, against the pinned SDK and the latest stable one. Give it versions to
 check others: `npm run check:sdk -- pinned 0.22.3`.
 
-For 2.1.0, the typecheck and all test suites passed against SDK 0.17.5, 0.22.3 and 0.22.4. These
-are automated checks only, with a fake Paseo API. Newer APIs are optional and looked for at run time:
-the workspace layout (0.19.0), workspaces without a project (0.22.0) and the icon in the sidebar
-footer (0.22.2).
+For 2.2.0, the typecheck and all test suites passed against SDK 0.17.5 and 0.23.3.
+For 2.1.0, they passed against SDK 0.17.5, 0.22.3 and 0.22.4. These automated checks use a
+fake Paseo API. The plugin checks for optional APIs at run time, including the workspace layout
+(0.19.0), workspaces without a project (0.22.0) and the icon in the sidebar footer (0.22.2).
 
 The documented check with four providers was version 1.2.0 on Paseo 0.18.1, with one top-level
 agent each:

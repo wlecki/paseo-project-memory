@@ -27,12 +27,12 @@ import {
 } from "../shared/memory";
 import type { GroupEntry } from "../shared/groups";
 import { EntryDialogs, useEntryDialogs } from "./entry-dialog";
-import { MEMORY_TYPES, changeLabel, errorMessage, formatAge, formatKb, formatStatusAge, formatWhen, oneLine } from "./format";
+import { MEMORY_TYPES, changeLabel, compactionText, errorMessage, formatAge, formatKb, formatStatusAge, formatWhen, oneLine } from "./format";
 import { canShareEntry } from "./group-format";
 import { GroupSection, useWorkspaceGroup } from "./group-section";
 import { Expandable, GroupBoundary, SectionTitle, SmallButton, showChangeToast } from "./panel-ui";
-import { Preview } from "./preview";
-import { memoryQueryKey, refreshMemory, type SavedEntry } from "./query";
+import { Preview, usePreview } from "./preview";
+import { memoryQueryKey, previewBudget, refreshMemory, type SavedEntry, shownPreview } from "./query";
 import { projectHint, shownMemory, unavailableReason, unavailableText } from "./unavailable";
 
 type Theme = PluginWorkspacePanelProps["theme"];
@@ -284,9 +284,9 @@ function TypeSelector({
   );
 }
 
-function useRefresh(workspaceId: string) {
+function useRefresh(workspaceId: string, projectKey?: string) {
   const queryClient = useQueryClient();
-  return (saved?: SavedEntry) => refreshMemory(queryClient, workspaceId, saved);
+  return (saved?: SavedEntry) => refreshMemory(queryClient, workspaceId, saved, projectKey);
 }
 
 
@@ -695,6 +695,7 @@ export function MemoryPanel(props: PluginWorkspacePanelProps) {
 function WorkspaceMemory({ theme, layout, workspaceId }: PluginWorkspacePanelProps) {
   const styles = useStyles(theme, layout.compact);
   const getMemory = useRpc(getMemoryRpc);
+  const [tab, setTab] = useState<Tab>("entries");
   const hint = useWorkspace(workspaceId, projectHint);
   const memoryQuery = useQuery({
     queryKey: memoryQueryKey(workspaceId),
@@ -749,6 +750,8 @@ function WorkspaceMemory({ theme, layout, workspaceId }: PluginWorkspacePanelPro
       // A new instance when the workspace's project becomes another one (a changed git remote), so
       // no draft or open dialog of the project shown before can be saved into this one.
       key={data?.project.key ?? ""}
+      tab={tab}
+      setTab={setTab}
       theme={theme}
       layout={layout}
       workspaceId={workspaceId}
@@ -761,16 +764,17 @@ function WorkspaceMemory({ theme, layout, workspaceId }: PluginWorkspacePanelPro
 
 interface BodyProps extends Pick<PluginWorkspacePanelProps, "theme" | "layout" | "workspaceId"> {
   styles: Styles;
+  tab: Tab;
+  setTab: (tab: Tab) => void;
   data: MemorySnapshot | undefined;
   /** Set when the last load failed. The list of an earlier load stays under it. */
   loadError: { error: unknown } | null;
 }
 
-function MemoryBody({ theme, layout, workspaceId, styles, data, loadError }: BodyProps) {
+function MemoryBody({ tab, setTab, theme, layout, workspaceId, styles, data, loadError }: BodyProps) {
   const toast = useToast();
-  const refresh = useRefresh(workspaceId);
+  const refresh = useRefresh(workspaceId, data?.project.key);
   const openFolder = useRpc(openFolderRpc);
-  const [tab, setTab] = useState<Tab>("entries");
   const [showSuperseded, setShowSuperseded] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
@@ -790,10 +794,12 @@ function MemoryBody({ theme, layout, workspaceId, styles, data, loadError }: Bod
     onError: (error) => toast.error(errorMessage(error, "Could not open the memory folder.")),
   });
 
-  const groupQuery = useWorkspaceGroup(workspaceId);
+  const groupQuery = useWorkspaceGroup(workspaceId, data?.project.key);
+  const preview = usePreview(workspaceId, data?.project.key, tab === "preview");
   const dialogs = useEntryDialogs();
 
-  const membership = groupQuery.data?.status === "member" && groupQuery.data.notes.status === "ready" ? groupQuery.data.group : null;
+  const group = groupQuery.isSuccess ? groupQuery.data : undefined;
+  const membership = group?.status === "member" && group.notes.status === "ready" ? group.group : null;
   const shared: Shared = {
     workspaceId,
     projectKey: data?.project.key,
@@ -830,12 +836,15 @@ function MemoryBody({ theme, layout, workspaceId, styles, data, loadError }: Bod
   const supersededDecisions = decisions.filter((d) => d.supersededBy);
   const recent = (data?.recent ?? []).slice(0, RECENT_LIMIT);
 
-  const used = data?.budget.usedBytes ?? 0;
-  const limit = data?.budget.limitBytes ?? 1;
-  const full = used >= limit;
-  const nearFull = used > limit * WARN_RATIO;
+  const projectOnly = data?.hookEnabled && (!group || groupQuery.isFetching || (group.status === "member" && !group.budget));
+  const joined = !projectOnly && group?.status === "member" ? group.budget : undefined;
+  const budget = tab === "preview" ? previewBudget(shownPreview(preview)) : data?.budget;
+  const prompt = tab === "preview" ? budget : joined ?? budget;
+  const stored = budget?.storedBytes ?? 0;
+  const limit = budget?.storageLimitBytes ?? 1;
+  const full = stored >= limit;
+  const nearFull = stored > limit * WARN_RATIO;
   const meterColor = full ? theme.colors.statusDanger : nearFull ? theme.colors.statusWarning : theme.colors.foregroundMuted;
-  const percent = Math.round((used / limit) * 100);
   const needsReview = groups.staleEntries.length > 0 || groups.oldEntries.length > 0 || nearFull;
   const isEmpty = (data?.memories.length ?? 0) === 0 && decisions.length === 0;
 
@@ -856,13 +865,15 @@ function MemoryBody({ theme, layout, workspaceId, styles, data, loadError }: Bod
           <Text style={styles.headerTitle} numberOfLines={1}>
             {data?.project.name ?? "Memory"}
           </Text>
-          {data ? (
-            <Text
-              style={[styles.meta, { color: meterColor }]}
-              accessibilityLabel={`Always loaded ${formatKb(used)} of ${formatKb(limit)} KB`}
-            >
-              Always loaded {formatKb(used)} / {formatKb(limit)} KB
-            </Text>
+          {budget && prompt ? (
+            <>
+              <Text style={styles.meta}>
+                {tab === "entries" && projectOnly ? "Project only" : "Always loaded"} {formatKb(prompt.usedBytes)} / {formatKb(prompt.limitBytes)} KB
+              </Text>
+              <Text style={[styles.meta, { color: meterColor }]}>
+                Stored {formatKb(stored)} / {formatKb(limit)} KB
+              </Text>
+            </>
           ) : null}
         </View>
         <Pressable
@@ -935,8 +946,11 @@ function MemoryBody({ theme, layout, workspaceId, styles, data, loadError }: Bod
             ) : null}
             {!data.hookEnabled ? (
               <Text style={styles.notice}>
-                This project is left out in rollout.json, so its agents don't get any memory. You can still edit it here.
+                This workspace is left out in rollout.json, so its agents don't get any memory. You can still edit it here.
               </Text>
+            ) : null}
+            {prompt && (prompt.shortened || prompt.omitted) ? (
+              <Text style={styles.notice}>{compactionText(prompt)}</Text>
             ) : null}
             {needsReview ? (
               <View style={styles.review}>
@@ -947,8 +961,8 @@ function MemoryBody({ theme, layout, workspaceId, styles, data, loadError }: Bod
                   <View style={styles.reviewItem}>
                     <Text style={full ? styles.danger : styles.warning}>
                       {full
-                        ? "Memory is full: merge, shorten or remove something. Agents can't save more until then."
-                        : `Always-loaded memory is at ${percent}% of its budget. Merge, shorten or remove something soon.`}
+                        ? "Project storage is full. Edits that keep or reduce the stored size can still be saved."
+                        : `Only ${limit - stored} bytes of project storage remain. Larger changes won't fit.`}
                     </Text>
                   </View>
                 ) : null}
@@ -1047,6 +1061,7 @@ function MemoryBody({ theme, layout, workspaceId, styles, data, loadError }: Bod
             >
               <GroupSection
                 workspaceId={workspaceId}
+                projectKey={data.project.key}
                 styles={styles}
                 theme={theme}
                 compact={layout.compact}
@@ -1061,7 +1076,7 @@ function MemoryBody({ theme, layout, workspaceId, styles, data, loadError }: Bod
       </View>
       {tab === "preview" ? (
         <View style={styles.pane}>
-          <Preview workspaceId={workspaceId} theme={theme} styles={styles} />
+          <Preview query={preview} theme={theme} styles={styles} onRetry={() => void refresh()} />
         </View>
       ) : null}
       <GroupBoundary fallback={() => <Text style={styles.notice}>Could not show the dialog.</Text>}>

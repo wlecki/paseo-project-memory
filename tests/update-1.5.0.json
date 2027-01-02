@@ -16,25 +16,25 @@
    "916 a5d0528c0cfc637a68a57aebcbef5a8ba9aead1eb7a897d3d761387a67343279"
   ],
   "manyDecisions, liberal": [
-   "2215 c88e7ddd9cc6ef5a6a5d7f522b38611652f877fed5220f1c47a0cffcf63dba25"
+   "2260 15f8ee1495841c2983c23c3e654db4274835f80758d93e93cb7d73bd8873f15d"
   ],
   "longTail, liberal": [
-   "4947 5dd063eae791ee5cf2ef3dac4e0e9bd149e97458851c48864265c97cbf322fdb"
+   "4992 e18c216864d9dc537c3f206f66a181cac0906c2bc113d289f360178475155b1a"
   ],
   "whysDropped, liberal": [
-   "12122 815a7b29561f3f44183a4ac4a79ad16bae68d8bebaa5542864c3983e887adc5f"
+   "12141 13974fd18521862c11f625221edfe7466a7a955b403cd294b1abef25ccfd8211"
   ],
   "indexDropped, liberal": [
-   "12216 23e721068322ceef176e8c266e06654f5c3186c424cffa8dc0b39ede0a210b0f"
+   "12117 36783938dab3fae26d75642945a0181ee637573069347f00178c917b6eddf03c"
   ],
   "oldNotes, liberal": [
    "1062 f2684cc152b258ccc66b66768703226630cf9b7d4a56242327cd2515432e944b"
   ],
   "hardCut, liberal": [
-   "11996 7382595d7f84c92ae1cb72ed5c1aa52890aaf5a5b88c0ef3362d85fc6077eea0"
+   "12037 a2879edcaafb9c25fe4c408a8b79b05fa26d09b883e51796afc941fdeb81c497"
   ],
   "hugeName, liberal": [
-   "12288 844e9824e9aec11c31432173debee612325e6c7e8b5d9bfc98c3a3ffbe114f50"
+   "1109 6eb5845c564b2262c261d23d4a3b2bd6c729a04da9a5a493cf6b4895d9e74117"
   ],
   "shop, careful": [
    "# Project memory: shop\nTitles are not the whole entry. Entries marked (+ details) have more to read: before you work on their topic, read them with project_memory_read.\n\n## Memory index\nGotchas:\n- [feed-times] Feed times: The product feed sends UTC\n\n## Decisions (newest first)\n- [d3] 2026-12-17: Load fonts from our own server\n- [d1] 2026-12-17: Keep images in one folder (+ details)\n  why: the build copies it\n\nThe user's current instructions override this memory.\nRules (how to build, test, commit, deploy, write code) don't go here: add them to the project's AGENTS.md. If there is none, create it, and for Claude Code also a CLAUDE.md that contains `@AGENTS.md`.\nNever save secrets, passwords, tokens or other credentials.\nSave policy: careful. Save decisions the user settles, facts you verified, the state of unfinished work when you stop, and gotchas you actually hit. Update an entry (`updates: <id>`) instead of adding a similar one. Subagents can only read. The project_memory_save description has the rest."
@@ -52,25 +52,25 @@
    "977 273a27a5c8eb994ea966af7cc5801c86595f3342c04c06cf63e453fdd8d2ff75"
   ],
   "manyDecisions, careful": [
-   "2276 f67ac4beebba1f4863b8a8f1b6fd2110100d51d8e8b9fc21507bdd3ec2946c21"
+   "2321 7f1a3e9daa69a60585fdb440acbd9c7b4eb816b254c25e13e3c08b0cd78a4a55"
   ],
   "longTail, careful": [
-   "5008 1ec79bbb791ceb6322c26705a8d7b1da266ed430b1fe17a48bfdef71ef851185"
+   "5053 ca3d68d3bc0d5cbcee1b22a07b72845ea120e437514439d29595b54966fbf0ee"
   ],
   "whysDropped, careful": [
-   "12183 73ecd5834622c1f6692b512b9324daadfe0c4cd01a57ddd98d4432dac2b87d73"
+   "12202 aba5d3e5c9219324528ee383d953f30c362b0df09658ace5fc59cade3ab49054"
   ],
   "indexDropped, careful": [
-   "12277 f92b985743e856be37fcc46784946b5440028c0c78c7d4f2628bc0e8627a4709"
+   "12178 2a038ea12105ae3d4eac44e2d162372d28a0dd87dd23fd545597d77b12842235"
   ],
   "oldNotes, careful": [
    "1123 a6c6e03b3071b11073c59cf720f01f010e80024742abe360633528bad0399b34"
   ],
   "hardCut, careful": [
-   "12057 9b9fee8228b89007dd20421490b5049043b940c51f2b934324afbb1328ac8cc6"
+   "12098 4b5c634ecd0faf5fb6a195bc50699fc02a592895011f54f6deb8c77abc99d246"
   ],
   "hugeName, careful": [
-   "12288 844e9824e9aec11c31432173debee612325e6c7e8b5d9bfc98c3a3ffbe114f50"
+   "1170 8d4d607e264583feb807f01fb47e942c13248531258ddaeaaa36a755f8c1cdf0"
   ]
  },
  "calls": [
@@ -165,7 +165,7 @@
     "body": "A body that is too long to be moved into the description. A body that is too long to be moved into the description. A body that is too long to be moved into the description. A body that is too long to be moved into the description. A body that is too long to be moved into the description. See [[d1]] and [[nope]]."
    },
    {
-    "text": "Saved memory image-sizes (context). Always-loaded block: 1.1 / 12 KB.\n- [image-sizes] Image sizes: Product images are 800 px wide (+ details) (updated 2026-12-20)\nHint: these links point to nothing in this project: [[nope]]. Use ids from the index."
+    "text": "Saved memory image-sizes (context). Prompt (careful) 1099/12288 bytes. Stored 1217/65536 bytes.\n- [image-sizes] Image sizes: Product images are 800 px wide (+ details) (updated 2026-12-20)\nHint: these links point to nothing in this project: [[nope]]. Use ids from the index."
    }
   ],
   [
@@ -177,7 +177,7 @@
     "type": "status"
    },
    {
-    "text": "Saved memory checkout-move (status). Always-loaded block: 1.2 / 12 KB.\n- [checkout-move] Checkout move: Step 3 of 5 is done (updated 2026-12-20)"
+    "text": "Saved memory checkout-move (status). Prompt (careful) 1189/12288 bytes. Stored 1361/65536 bytes.\n- [checkout-move] Checkout move: Step 3 of 5 is done (updated 2026-12-20)"
    }
   ],
   [
@@ -188,7 +188,7 @@
     "description": "Product images are 900 px wide"
    },
    {
-    "text": "Updated memory image-sizes (context). Always-loaded block: 1.2 / 12 KB.\n- [image-sizes] Image sizes: Product images are 900 px wide (+ details) (updated 2026-12-20)"
+    "text": "Updated memory image-sizes (context). Prompt (careful) 1189/12288 bytes. Stored 1361/65536 bytes.\n- [image-sizes] Image sizes: Product images are 900 px wide (+ details) (updated 2026-12-20)"
    }
   ],
   [
@@ -202,7 +202,7 @@
     ]
    },
    {
-    "text": "Recorded decision d4, superseding d3. Always-loaded block: 1.2 / 12 KB.\n- [d4] 2026-12-20: Ship weekly\n  why: smaller releases"
+    "text": "Recorded decision d4, superseding d3. Prompt (careful) 1194/12288 bytes. Stored 1493/65536 bytes.\n- [d4] 2026-12-20: Ship weekly\n  why: smaller releases"
    }
   ],
   [
@@ -830,7 +830,11 @@
   ],
   "budget": {
    "usedBytes": 798,
-   "limitBytes": 12288
+   "limitBytes": 12288,
+   "storedBytes": 391,
+   "storageLimitBytes": 65536,
+   "shortened": 0,
+   "omitted": 0
   },
   "staleStatus": [],
   "unconfirmedStatus": [],
@@ -839,6 +843,15 @@
  },
  "preview": {
   "projectName": "shop",
+  "projectKey": "remote:example.com/example/shop",
+  "budget": {
+   "usedBytes": 798,
+   "limitBytes": 12288,
+   "storedBytes": 391,
+   "storageLimitBytes": 65536,
+   "shortened": 0,
+   "omitted": 0
+  },
   "leftOutByRollout": false,
   "loadError": null,
   "prompt": [

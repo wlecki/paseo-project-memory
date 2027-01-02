@@ -1,5 +1,5 @@
 // Sample projects for tests/preview.ts. `preview-golden.json` has the size and SHA-256 of what
-// 1.4.0 made from them, so don't change a sample without knowing why its text changed.
+// the renderer makes from them, so don't change a sample without knowing why its text changed.
 // Dates are fixed, and `now` is local noon so the ages don't depend on the time zone.
 
 export const now = new Date(2026, 5, 30, 12);
@@ -58,12 +58,12 @@ export const samples: Record<string, any> = {
     memory("ninety-days", "context", "2026-04-01", "Exactly ninety days"),
     memory("undated", "context", "", "Written by hand"),
   ]),
-  // Past the budget with nothing left to drop, so the text itself is cut.
+  // Previously cut through the instructions. All three statuses should collapse.
   hardCut: doc(
     "Wielki sklep ".repeat(50),
     range(5, (n) => memory(`status-${n}`, "status", `2026-06-${24 + n}`, "ż".repeat(200), "ó".repeat(1000), "ą".repeat(80))),
     range(20, (n) => decision(n, day(n), "ł".repeat(200), "ś".repeat(200))),
   ),
-  // The name alone is past the budget: every entry is cut.
+  // Only the project name needs to be cut.
   hugeName: doc("N".repeat(13000), [memory("one", "context", "2026-06-20", "fact")], [decision(1, "2026-06-02", "Use pnpm", "fast")]),
 };

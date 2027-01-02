@@ -5,10 +5,10 @@ import {
   DECISION_DETAILS_MAX,
   DECISION_TITLE_MAX,
   DECISION_WHY_MAX,
-  INJECT_BUDGET_BYTES,
   MEMORY_BODY_MAX,
   MEMORY_DESCRIPTION_MAX,
   MEMORY_TITLE_MAX,
+  PROJECT_MAX_BYTES,
   TIMELINE_KIND,
   TIMELINE_VERSION,
   decisionId,
@@ -20,12 +20,13 @@ import {
 } from "../shared/memory";
 import { groupEntryRef } from "../shared/groups";
 import { oneLine, type MemoryDoc } from "./format";
-import { loadGroupOf, loadGroupToRead, type LoadedGroup } from "./group-load";
+import { loadGroup, loadedGroup, loadGroupToRead, PROJECT_CHANGED, readGroupsInTime, type LoadedGroup } from "./group-load";
 import { groupEntryText } from "./group-render";
 import { GROUP_LOAD_FAILED } from "./group-text";
-import { groupFor } from "./groups";
-import { NoProjectError, resolveCurrentProject, resolveForRead } from "./project";
+import { matchGroup } from "./groups";
+import { NoProjectError, resolveCurrentProject, resolveForRead, stillCurrent, workspaceHint } from "./project";
 import { decisionLine, foundInGroup, isPlainRead, memoryLine, readText, readsGroup } from "./read";
+import { memoryBudget, sessionPrompt } from "./session-prompt";
 import { POLICY } from "./prompt";
 import { findInGroup, linkContext, linkedFrom, linkedFromContext, linksToGroup, missingLinks } from "./links";
 import { findSimilar, looksLikeLabel } from "./similar";
@@ -35,7 +36,7 @@ import { readSavePolicy, type MemorySettingsHandle } from "./settings";
 import { countFound, countOpened } from "./usage";
 import {
   MemoryRefusal,
-  blockBytes,
+  contentBytes,
   findDecision,
   findMemory,
   kindOfId,
@@ -125,10 +126,6 @@ function fullDecision(decision: DecisionEntry): string {
   return lines.join("\n");
 }
 
-function budgetLine(doc: MemoryDoc): string {
-  return `Always-loaded block: ${(blockBytes(doc) / 1024).toFixed(1)} / ${INJECT_BUDGET_BYTES / 1024} KB.`;
-}
-
 /** Appends or replaces this change's row in the agent's chat. Never fails the tool call. */
 export function publishRow(context: { paseo: AgentToolContext["paseo"] }, agentId: string, row: TimelineRowData): void {
   void context.paseo.agents
@@ -182,8 +179,7 @@ export function makeReadTool(settings: MemorySettingsHandle | null) {
     description:
       "Read this Paseo project's memory: topic memories (context, status, gotcha) and decisions. " +
       "If the user put this project in a group, it also returns the group's shared notes, with ids like team/d1. " +
-      "If your instructions contain a \"Project memory\" block, it already lists the index and the " +
-      "newest decisions with their reasons. If they don't, call this before you start work in the project. " +
+      "The prompt can shorten or omit entries. If it has no project memory, call this before starting work. " +
       "Without arguments this returns the full index and the active decisions with reasons. " +
       "Pass `id` for one memory's full body or one decision's details, with the entries it links to and the ones that link to it, `query` to search by " +
       "keywords, `type` to list one memory type, and `include_superseded` for replaced decisions.",
@@ -201,10 +197,18 @@ export function makeReadTool(settings: MemorySettingsHandle | null) {
       try {
         const project = await projectFor(context, true);
         const doc = await loadDoc(project);
-        if (input.id) return await readEntry(context.paseo, project, doc, input.id.trim());
+        function checkProject() {
+          if (!stillCurrent(context.agent.workspaceId!, project)) throw new MemoryRefusal(PROJECT_CHANGED);
+        }
+        if (input.id) {
+          const answer = await readEntry(context.paseo, project, doc, input.id.trim());
+          checkProject();
+          return answer;
+        }
         // Agents without the block (ACP providers) get the save policy here.
         const policy = isPlainRead(input) && settings ? await readSavePolicy(settings) : "careful";
         const group = readsGroup(input) ? await loadGroupToRead(context.paseo, project) : null;
+        checkProject();
         if (group) countFound(group.id, foundInGroup(group, input));
         return { text: readText(doc, input, policy, new Date(), group) };
       } catch (error) {
@@ -257,7 +261,7 @@ function makeSaveTool(policy: SavePolicy) {
       "kind=decision: a choice the user settled, with title, one-line why and optional details. " +
         "Progress and open work go in a status memory, not in details.",
       "kind=rule: only tells you where rules go (not in memory).",
-      "Link other entries in a body or details with [[id]]. Check the index first: if an entry covers " +
+      "Link other entries in a body or details with [[id]]. Check project_memory_read first. If an entry covers " +
         "the topic, change it with `updates: <id>` (omitted fields stay). Similar entries are " +
         "refused with a list: update one, or pass `new: true` if yours is really different. " +
         DECISION_CHANGE_HINT,
@@ -331,7 +335,9 @@ function makeSaveTool(policy: SavePolicy) {
         checkFields(input, input.kind);
         const project = await projectFor(context);
         const actor = actorFor(context.agent);
-        const inGroup = (await groupFor(project)).status === "member";
+        const groups = await optionalGroupRead(readGroupsInTime());
+        const inGroup = !!groups && matchGroup(groups, project).status === "member";
+        if (!stillCurrent(context.agent.workspaceId!, project)) throw new MemoryRefusal(PROJECT_CHANGED);
         const target = { workspaceId: context.agent.workspaceId!, inGroup };
         let result: MutationResult;
         if (input.kind === "memory") {
@@ -382,7 +388,8 @@ function makeSaveTool(policy: SavePolicy) {
         }
         if (result.row) publishRow(context, context.agent.id, result.row);
         markFresh(context.agent.id, result.hashBefore, result.hashAfter);
-        const text = savedMessage(result, input, await groupForHints(context.paseo, project, result, input));
+        const { group, budget } = await saveInfo(context.paseo, project, target.workspaceId, result.doc, policy);
+        const text = savedMessage(result, input, group, budget);
         if (result.undoSaved === false) {
           return { text: text + "\nSaved, but its undo record couldn't be written, so this change can't be undone. Tell the user." };
         }
@@ -415,8 +422,9 @@ function memoryHints(result: MutationResult, input: SaveInput): string[] {
   return hints;
 }
 
-function linkHint(doc: MemoryDoc, text: string | null, group: LoadedGroup | null): string[] {
-  const missing = missingLinks(doc, text, group);
+function linkHint(doc: MemoryDoc, text: string | null, group: LoadedGroup | null | undefined): string[] {
+  // An unfinished group lookup can't tell us which shared links are missing.
+  const missing = missingLinks(doc, text, group).filter((id) => group !== undefined || !id.includes("/"));
   if (!missing.length) return [];
   return [`Hint: these links point to nothing in this project: ${missing.map((id) => `[[${id}]]`).join(", ")}. Use ids from the index.`];
 }
@@ -429,19 +437,43 @@ function comparesWithGroup(result: MutationResult, input: SaveInput): boolean {
   return [input.title, input.description, input.why].some((value) => value !== undefined);
 }
 
-/** The project's group when a hint needs it, else null. It never fails: the entry is already saved. */
-async function groupForHints(
-  paseo: PaseoApi,
-  project: ProjectRef,
-  result: MutationResult,
-  input: SaveInput,
-): Promise<LoadedGroup | null> {
-  if (!result.change) return null;
-  return comparesWithGroup(result, input) || linksToGroup(input.body ?? input.details) ? loadGroupOf(paseo, project) : null;
+/** Stop waiting for optional hints without aborting a read the session hook queues behind. */
+async function optionalGroupRead<T>(read: Promise<T>): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const timeout = new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), 150);
+    });
+    return await Promise.race([read, timeout]);
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The write is complete. A failed measurement must never invite a retry of the save. */
+async function saveInfo(paseo: PaseoApi, project: ProjectRef, workspaceId: string, doc: MemoryDoc, policy: SavePolicy) {
+  const unavailable = { group: undefined, budget: "Memory sizes unavailable." };
+  try {
+    const load = await optionalGroupRead(loadGroup(paseo, project));
+    if (!stillCurrent(workspaceId, project)) return unavailable;
+    if (!load || load.status === "unreadable" || ("hangs" in load && load.hangs)) {
+      return { group: undefined, budget: `Prompt size unavailable. Stored ${contentBytes(doc)}/${PROJECT_MAX_BYTES} bytes.` };
+    }
+    const prompt = sessionPrompt(doc, load, policy, new Date(), workspaceHint(workspaceId));
+    const size = memoryBudget(doc, prompt);
+    const budget = `Prompt (${policy}) ${size.usedBytes}/${size.limitBytes} bytes. ` +
+      `Stored ${size.storedBytes}/${size.storageLimitBytes} bytes.`;
+    return { group: loadedGroup(load), budget };
+  } catch (error) {
+    console.error("[project-memory] could not measure saved memory", error);
+    return unavailable;
+  }
 }
 
 /** Names the group entry most like the saved one, of either kind: a note can repeat a decision. */
-function similarHint(result: MutationResult, input: SaveInput, group: LoadedGroup | null): string[] {
+function similarHint(result: MutationResult, input: SaveInput, group: LoadedGroup | null | undefined): string[] {
   if (!group?.doc || !comparesWithGroup(result, input)) return [];
   const textOf = (entry: MemoryEntry | DecisionEntry) =>
     `${entry.title} ${("description" in entry ? entry.description : entry.why) ?? ""}`;
@@ -464,12 +496,12 @@ function similarHint(result: MutationResult, input: SaveInput, group: LoadedGrou
 }
 
 /** The missing-link hint only shows when the call sets the text that holds the links. */
-function savedMessage(result: MutationResult, input: SaveInput, group: LoadedGroup | null): string {
+function savedMessage(result: MutationResult, input: SaveInput, group: LoadedGroup | null | undefined, budget: string): string {
   const { change, memory, decision, doc } = result;
   if (memory) {
     const added = result.undoSaved === false ? "Added" : "Saved";
     const verb = !change ? "Nothing changed in" : change.action === "add" ? added : "Updated";
-    const lines = [`${verb} memory ${memory.id} (${memory.type}). ${budgetLine(doc)}`, memoryLine(memory, new Date())];
+    const lines = [`${verb} memory ${memory.id} (${memory.type}). ${budget}`, memoryLine(memory, new Date())];
     if (result.titleChanged) lines.push(`The id stays ${memory.id}. If the topic changed, remove it and save a new memory.`);
     if (change) lines.push(...memoryHints(result, input));
     if (change && input.body !== undefined) lines.push(...linkHint(doc, memory.body, group));
@@ -477,14 +509,14 @@ function savedMessage(result: MutationResult, input: SaveInput, group: LoadedGro
     return lines.join("\n");
   }
   if (decision) {
-    if (!change) return `Nothing changed in decision ${decision.id}.\n${decisionLine(decision)}`;
+    if (!change) return `Nothing changed in decision ${decision.id}. ${budget}\n${decisionLine(decision)}`;
     const links = input.details !== undefined ? linkHint(doc, decision.details, group) : [];
     const hints = [...links, ...similarHint(result, input, group)];
     if (change.action === "update") {
-      return [`Updated decision ${decision.id}. ${budgetLine(doc)}`, decisionLine(decision), ...hints].join("\n");
+      return [`Updated decision ${decision.id}. ${budget}`, decisionLine(decision), ...hints].join("\n");
     }
     const replaced = decision.supersedes.length ? `, superseding ${decision.supersedes.join(", ")}` : "";
-    return [`Recorded decision ${decision.id}${replaced}. ${budgetLine(doc)}`, decisionLine(decision), ...hints].join("\n");
+    return [`Recorded decision ${decision.id}${replaced}. ${budget}`, decisionLine(decision), ...hints].join("\n");
   }
   return "Nothing changed.";
 }

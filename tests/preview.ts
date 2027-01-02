@@ -1,4 +1,4 @@
-// "What agents see": the block is still what 1.4.0 made, the sizes add up, and the preview is what
+// "What agents see": the normal layout stays the same, the sizes add up, and the preview is what
 // the session hook and the read tool really give agents.
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -21,19 +21,19 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const policies = ["careful", "liberal"];
 const user = { agentId: null, agentTitle: null, by: "user" };
 
-/** Size and SHA-256 per project and policy, written with the code of 1.4.0. */
+/** Size and SHA-256 per project and policy, including the original 1.4.0 fixtures for ordinary prompts. */
 const golden = JSON.parse(readFileSync(path.join(import.meta.dir, "preview-golden.json"), "utf8"));
 const isGolden = (text: string, [size, hash]: [number, string]) =>
   bytes(text) === size && createHash("sha256").update(text).digest("hex") === hash;
 
-// --- the block: same text as 1.4.0, sizes, reasons, what's left out
+// --- the block: expected prompt text, sizes, reasons, what's left out
 ok(same(Object.keys(golden.block), Object.keys(samples)), "every sample has golden output");
 const blocks: Record<string, any> = {};
 for (const [name, doc] of Object.entries(samples)) {
   for (const policy of policies) {
     const block = prompt.buildBlock(doc, policy, now);
     if (policy === "careful") blocks[name] = block;
-    ok(isGolden(block.text, golden.block[name][policy]), `${name}, ${policy}: same text as 1.4.0`);
+    ok(isGolden(block.text, golden.block[name][policy]), `${name}, ${policy}: expected prompt text`);
     ok(prompt.buildInjection(doc, policy, now) === block.text, `${name}, ${policy}: buildInjection returns the block's text`);
     const sum = block.entries.reduce((total: number, entry: any) => total + entry.bytes, block.fixedBytes);
     ok(sum === bytes(block.text), `${name}, ${policy}: sizes add up (${sum} of ${bytes(block.text)})`);
@@ -51,9 +51,9 @@ ok(same(reasons("statusFull"), { "checkout-move": "status-full", "design-review"
 ok(same(reasons("statusCut"), { "long-status": "status-cut", "short-status": "status-full" }), "status over 1.5 KB is marked as cut");
 ok(countOf("manyDecisions", "decision") === 15 && countOf("manyDecisions", "decision-title") === 15 && blocks.manyDecisions.leftOut.length === 10, "many decisions: 15 with why, 15 titles, 10 left out");
 ok(countOf("whysDropped", "decision-why-dropped") > 0 && countOf("whysDropped", "decision") > 0 && countOf("whysDropped", "index") === 46, "whys left out from the oldest decisions, index untouched");
-ok(countOf("indexDropped", "decision-why-dropped") === 15 && blocks.indexDropped.leftOut.filter((e: any) => e.kind === "memory").length === 14, "index lines left out after every why");
+ok(countOf("indexDropped", "decision-why-dropped") === 15 && countOf("indexDropped", "index-compact") === 17 && !blocks.indexDropped.leftOut.some((e: any) => e.kind === "memory"), "compact lines keep the full index after whys are removed");
 ok(blocks.oldNotes.text.includes("not confirmed since") && countOf("oldNotes", "index") === 4, "old notes stay in the index");
-ok(blocks.hardCut.text.endsWith("[cut to fit the memory budget]") && blocks.hugeName.entries.length === 0 && blocks.hugeName.leftOut.length === 2, "text cut as a last resort: entries past the cut are left out");
+ok(countOf("hardCut", "status-collapsed") === 3 && blocks.hugeName.entries.length === 2 && !blocks.hugeName.leftOut.length, "collapse statuses or trim the name instead of cutting through the prompt");
 
 // --- the plugin as Paseo runs it: hook and preview registered by index.server.ts
 const projects: Record<string, { key: string; name: string }> = {};
@@ -113,8 +113,8 @@ for (const policy of policies) {
     const opened = await plugin.open(`${policy}-${name}`, `${name}_ws`);
     const preview = await plugin.preview(`${name}_ws`);
     ok(same(preview.prompt, opened.appendSystemPrompt), `${name}, ${policy}: the preview is what the hook adds`);
-    ok(preview.prompt[0].includes(`Save policy: ${policy}.`) || /Cut|hugeName/.test(name), `${name}, ${policy}: the policy comes from the settings`);
-    ok(bytes(preview.prompt.join("")) === preview.entries.reduce((total: number, e: any) => total + e.bytes, preview.fixedBytes), `${name}, ${policy}: preview sizes add up`);
+    ok(preview.prompt[0].includes(`Save policy: ${policy}.`), `${name}, ${policy}: the policy comes from the settings`);
+    ok(bytes(preview.prompt.join("\n\n")) === preview.entries.reduce((total: number, e: any) => total + e.bytes, preview.fixedBytes), `${name}, ${policy}: preview sizes add up`);
     const tool = await read(policy, `${name}_ws`);
     ok(!tool.isError && preview.toolsText === tool.text, `${name}, ${policy}: the tools-only text is the read tool's result`);
     if (golden.read[name]) ok(isGolden(tool.text, golden.read[name][policy]), `${name}, ${policy}: plain read is the same as in 1.4.0`);
@@ -239,7 +239,7 @@ for (const policy of policies) {
     const opened = await plugin.open("early", "member_ws");
     const preview = await plugin.preview("member_ws");
     ok(preview.prompt.length === 2 && preview.prompt[1] === sentence && same(preview.prompt, opened.appendSystemPrompt), "empty group: the preview is what the hook adds");
-    ok(total(preview) === bytes(preview.prompt.join("")), "empty group: the sizes add up");
+    ok(total(preview) === bytes(preview.prompt.join("\n\n")), "empty group: the sizes add up");
     ok(preview.entries.every((e: any) => e.reason !== "shared") && preview.leftOut.length === 0, "empty group: no shared entries");
     const tool = await read("careful", "member_ws");
     const expected = "\nGroup memory: Example sites (shared notes, read only)\nNothing shared yet. Only the user can share notes with this group. It's for stable facts that agents in all its projects need: how the projects relate, where things live, traps they share. If you find one, say so in the chat. Decisions and work in progress usually belong in the project itself.\n\nPass `id`";
@@ -259,7 +259,7 @@ for (const policy of policies) {
     const opened = await plugin.open(`group-${policy}`, "member_ws");
     const preview = await plugin.preview("member_ws");
     ok(preview.prompt.length === 2 && same(preview.prompt, opened.appendSystemPrompt), `group, ${policy}: both parts are what the hook adds`);
-    ok(total(preview) === bytes(preview.prompt.join("")), `group, ${policy}: the total covers both parts`);
+    ok(total(preview) === bytes(preview.prompt.join("\n\n")), `group, ${policy}: the total covers both parts`);
     ok(same(preview.entries.map((e: any) => [e.id, e.reason]), [["d1", "decision"], ["example-sites/d1", "shared"]]), `group, ${policy}: project and group entries have their own ids`);
     const tool = await read(policy, "member_ws");
     ok(preview.toolsText === tool.text && tool.text.includes("Group memory: Example sites") && tool.text.includes("[example-sites/d1]"), `group, ${policy}: the tools-only text has the group, like the read tool`);
@@ -288,7 +288,7 @@ for (const policy of policies) {
   for (const name of Object.keys(samples)) {
     const opened = await plugin.open(`group-${name}`, `${name}_ws`);
     const got = await plugin.preview(`${name}_ws`);
-    ok(same(got.prompt, opened.appendSystemPrompt) && total(got) === bytes(got.prompt.join("")) && bytes(got.prompt.join("\n\n")) <= shared.INJECT_BUDGET_BYTES, `${name}, with a full group: same as the hook, within the budget`);
+    ok(same(got.prompt, opened.appendSystemPrompt) && total(got) === bytes(got.prompt.join("\n\n")) && bytes(got.prompt.join("\n\n")) <= shared.INJECT_BUDGET_BYTES, `${name}, with a full group: same as the hook, within the budget`);
   }
 
   // The group can't load: one line, and the project's part as usual.
@@ -297,7 +297,7 @@ for (const policy of policies) {
   const failed = await plugin.preview("member_ws");
   ok(same(failed.prompt, opened.appendSystemPrompt) && failed.prompt[0] === preview.prompt[0] && failed.prompt[1].startsWith("Group memory couldn't load"), "group can't load: the preview has the line agents get");
   ok(failed.toolsText === (await read("careful", "member_ws")).text && failed.toolsText.includes("Group memory couldn't load"), "group can't load: the tools-only text says so too");
-  ok(failed.loadError === null && total(failed) === bytes(failed.prompt.join("")), "group can't load: the project loaded, and the sizes add up");
+  ok(failed.loadError === null && total(failed) === bytes(failed.prompt.join("\n\n")), "group can't load: the project loaded, and the sizes add up");
   plugin.stop();
   agents = [];
 }
@@ -311,17 +311,19 @@ for (const policy of policies) {
   ok(format.formatSize(0) === "0 KB" && format.formatSize(40) === "<0.1 KB" && format.formatSize(100) === "0.1 KB" && format.formatSize(5325) === "5.2 KB" && format.formatSize(12288) === "12 KB", "formatSize: like the meter, and small sizes aren't 0");
   ok(format.formatBytes(0) === "0 B" && format.formatBytes(184) === "184 B" && format.formatBytes(1000) === "1,000 B" && format.formatBytes(11912) === "11,912 B" && format.formatBytes(1234567) === "1,234,567 B", "formatBytes: exact, with thousands separators");
   ok(same(Object.keys(format.BLOCK_REASONS), shared.blockReason.options) && same(Object.keys(format.SESSION_STATES), shared.sessionState.options), "every reason and session state has a label");
+  ok(format.blockLabel("status-full", true) === "recent status, full body with shortened title or description", "a full body can still have a shortened heading");
+  ok(format.blockLabel("status-full", false) === "recent status, in full", "ordinary status label stays unchanged");
   ok(format.BLOCK_REASONS["status-cut"].includes(`${format.formatKb(shared.FRESH_STATUS_INJECT_MAX)} KB`), "the cut label matches the limit");
 }
 
 // --- a change while the first request is still running loads again
 {
   const { QueryClient, QueryObserver } = await import("@tanstack/react-query");
-  const { memoryQueryKey, refreshMemory } = await import(root + "/client/query.ts");
+  const { previewQueryKey, refreshMemory } = await import(root + "/client/query.ts");
   const client = new QueryClient();
   const answers: Array<(value: string) => void> = [];
   const observer = new QueryObserver(client, {
-    queryKey: [...memoryQueryKey("ws"), "preview"],
+    queryKey: previewQueryKey("ws", "test:first"),
     queryFn: () => new Promise<string>((resolve) => answers.push(resolve)),
   });
   const stop = observer.subscribe(() => {});
@@ -334,7 +336,74 @@ for (const policy of policies) {
   answers[0]("before the change");
   await Promise.race([refreshed, settle()]);
   ok(observer.getCurrentResult().data === "after the change", "the answer from before the change is ignored");
+  observer.setOptions({ queryKey: previewQueryKey("ws", "test:second"), queryFn: async () => "another project" });
+  ok(observer.getCurrentResult().data === undefined, "a project change hides the previous preview immediately");
+  await settle();
+  ok(observer.getCurrentResult().data === "another project", "the preview loads for the new key");
   stop();
+  client.clear();
+}
+
+// --- reopen after an edit, poll, and retry after a project switch
+{
+  const { QueryClient, QueryObserver } = await import("@tanstack/react-query");
+  const { memoryQueryKey, previewOptions, shownPreview, previewBudget, refreshMemory } = await import(root + "/client/query.ts");
+  const { PROJECT_CHANGED } = await import(root + "/server/group-load.ts");
+  const client = new QueryClient();
+  let project = "test:first";
+  const memory = new QueryObserver(client, {
+    queryKey: memoryQueryKey("ws"),
+    queryFn: async () => project,
+  });
+  const stopMemory = memory.subscribe(() => {});
+  await memory.refetch({ cancelRefetch: false });
+
+  let usedBytes = 10;
+  let loadError: string | null = null;
+  const options = (open: boolean, workspace = "ws", key = memory.getCurrentResult().data) => ({
+    ...previewOptions(workspace, key, open),
+    queryFn: async () => {
+      if (key !== project) throw new Error(PROJECT_CHANGED);
+      return { projectKey: key, prompt: [String(usedBytes)], budget: { usedBytes }, loadError, leftOutByRollout: false };
+    },
+  });
+  const observer = new QueryObserver(client, options(true));
+  const stop = observer.subscribe(() => {});
+  const visible = () => shownPreview(observer.getCurrentResult());
+  const meter = () => previewBudget(visible())?.usedBytes;
+  const finish = () => observer.refetch({ cancelRefetch: false });
+  await finish();
+  ok(meter() === 10, "the preview and meter load together");
+  observer.setOptions(options(false));
+  usedBytes = 20;
+  await refreshMemory(client, "ws");
+  observer.setOptions(options(true));
+  ok(observer.getCurrentResult().isFetching && !visible() && meter() === undefined, "reopen hides the old text and meter during the first fetch");
+  await finish();
+  ok(visible()?.prompt[0] === "20" && meter() === 20, "reopen shows the edit");
+
+  usedBytes = 30;
+  const poll = observer.refetch();
+  ok(options(true).refetchInterval === 30_000 && visible()?.prompt[0] === "20" && meter() === 20, "a poll keeps the last successful preview and meter visible");
+  await poll;
+  ok(meter() === 30, "the poll updates the meter");
+  loadError = "refused";
+  await observer.refetch();
+  ok(visible()?.loadError === loadError && meter() === undefined, "a refusal shows the explanation without a meter");
+  loadError = null;
+  await observer.refetch();
+  project = "test:second";
+  await observer.refetch();
+  ok(observer.getCurrentResult().isError && !visible() && meter() === undefined, "a failed poll hides cached text and meter");
+  await refreshMemory(client, "ws");
+  ok(memory.getCurrentResult().data === project, "retry refreshes the main project's key");
+  observer.setOptions(options(true));
+  await finish();
+  ok(visible()?.projectKey === project && meter() === 30, "retry recovers using the new project");
+  observer.setOptions(options(true, "other"));
+  ok(observer.getCurrentResult().data === undefined && !visible(), "the same project in another workspace has a separate cache");
+  stop();
+  stopMemory();
   client.clear();
 }
 
